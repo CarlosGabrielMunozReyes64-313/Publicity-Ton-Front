@@ -2,6 +2,45 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { usePolling } from '../hooks/usePolling'
 import type { AgentService, HealthOut, MetaOut, ScrapeStatus } from '../types/api'
 import { api, errorMessage } from './api'
+import { clientLog } from './clientLog'
+
+/** Registra en la terminal los cambios de estado del scraping observados por el panel. */
+function logScrapeTransition(prev: ScrapeStatus | null, next: ScrapeStatus): void {
+  if (!next.job_id) return
+  const sameJob = prev?.job_id === next.job_id
+  if (!sameJob && next.is_running) {
+    clientLog(
+      'INFO',
+      'scrape',
+      `Trabajo ${next.job_id} en ejecución: ${next.total} URLs en lotes de ${next.settings?.batch_size ?? 10}`,
+    )
+  }
+  if (!sameJob && !next.is_running) return // estado de un trabajo anterior al abrir el panel
+  if (sameJob && prev && next.batch_number > prev.batch_number && next.current_service) {
+    clientLog(
+      'DEBUG',
+      'scrape',
+      `Lote #${next.batch_number} → ${next.current_service.name} [${next.current_service.service_type}] (${Math.round(next.progress)}%)`,
+    )
+  }
+  if (sameJob && prev && next.rotations_count > prev.rotations_count) {
+    const rotation = next.rotations.find((r) => r.kind === 'auto')
+    clientLog(
+      'WARN',
+      'scrape',
+      `Rotación automática: ${rotation?.from_service?.name ?? '?'} → ${rotation?.to_service?.name ?? 'sin servicio'}${
+        rotation ? ` (${rotation.reason.slice(0, 160)})` : ''
+      }`,
+    )
+  }
+  if (prev?.status !== next.status && sameJob) {
+    if (next.status === 'stopping') clientLog('WARN', 'scrape', 'Detención solicitada: se termina el lote en curso')
+    else if (next.status === 'completed') clientLog('INFO', 'scrape', next.message ?? 'Scraping completado')
+    else if (next.status === 'stopped') clientLog('WARN', 'scrape', next.message ?? 'Scraping detenido')
+    else if (next.status === 'exhausted') clientLog('ERROR', 'scrape', next.message ?? 'Sin servicios disponibles')
+    else if (next.status === 'failed') clientLog('ERROR', 'scrape', next.message ?? 'El scraping falló')
+  }
+}
 
 interface AppState {
   meta: MetaOut | null
@@ -26,6 +65,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [backendError, setBackendError] = useState<string | null>(null)
   const [scrape, setScrapeState] = useState<ScrapeStatus | null>(null)
   const wasRunning = useRef(false)
+  const lastStatus = useRef<ScrapeStatus | null>(null)
+  const backendOnline = useRef<boolean | null>(null)
   const [services, setServices] = useState<AgentService[]>([])
   const [servicesError, setServicesError] = useState<string | null>(null)
   const [dataVersion, setDataVersion] = useState(0)
@@ -36,9 +77,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setHealth(h)
       setMeta(m)
       setBackendError(null)
+      if (backendOnline.current !== true) {
+        clientLog(
+          h.status === 'ok' ? 'INFO' : 'WARN',
+          'network',
+          `Backend conectado: Publicity-Ton ${h.version}, base de datos ${h.database}`,
+        )
+      }
+      backendOnline.current = true
     } catch (error) {
       setHealth(null)
       setBackendError(errorMessage(error))
+      if (backendOnline.current !== false) clientLog('ERROR', 'network', `Backend sin conexión: ${errorMessage(error)}`)
+      backendOnline.current = false
     }
   }, [])
 
@@ -46,6 +97,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Al terminar un trabajo se avisa a las vistas para recargar contactos y métricas
     if (wasRunning.current && !status.is_running) setDataVersion((v) => v + 1)
     wasRunning.current = status.is_running
+    logScrapeTransition(lastStatus.current, status)
+    lastStatus.current = status
     setScrapeState(status)
   }, [])
 

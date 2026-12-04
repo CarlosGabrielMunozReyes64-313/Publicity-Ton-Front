@@ -41,6 +41,7 @@ Los tipos de `src/types/api.ts` reflejan exactamente los esquemas Pydantic del b
 | Scraping | `POST /api/scrape/start`, `GET /api/scrape/status` (cada 2 s mientras está activo), `POST /api/scrape/stop`, `GET /api/scrape/pending` |
 | Servicios | `GET/POST /api/services`, `PUT /api/services/{id}`, `PATCH /api/services/{id}/toggle`, `POST /api/services/{id}/reset-limit`, `POST /api/services/reset-all`, `POST /api/services/{id}/test`, `DELETE /api/services/{id}` |
 | Webhook | `GET /api/webhook/info`, `POST /api/webhook/rotate-key`, `GET /api/webhook/schema`, `POST /api/webhook/ingest` (prueba con `dry_run`) |
+| Terminal | `GET /api/logs/stream` (Server-Sent Events), `GET /api/logs` (polling de respaldo), `DELETE /api/logs` |
 | General | `GET /api/health`, `GET /api/meta` |
 
 Si el backend tiene `ADMIN_API_KEY`, el panel pide la clave (se guarda solo en el navegador) y la envía en la cabecera `X-Admin-Key`.
@@ -52,21 +53,43 @@ Si el backend tiene `ADMIN_API_KEY`, el panel pide la clave (se guarda solo en e
 3. **Servicios y turnos**: alta, edición, activación/desactivación, prueba de conexión, reinicio de cuota diaria (individual o de todos) y eliminación de servicios `n8n`, `Dify`, `Make`, `Zapier`, `Coze`, `Botpress`, `Gemini` y `openai_compatible`, con `batch_size = 10` por defecto.
 4. **Webhook para agentes**: URL `POST /api/webhook/ingest`, cabecera `X-API-Key` (mostrar, copiar, regenerar), URL pública para túneles, guías y fragmentos listos para copiar para **n8n, Dify, Make, Zapier, Coze, Botpress y Gemini** (Python, function calling y Apps Script), probador del webhook y JSON Schema del payload.
 
+5. **Terminal en tiempo real**: logs en vivo del backend (servidor, peticiones HTTP, orquestador, rotación de lotes de 10, fallbacks, webhook, servicios) por Server-Sent Events, con respaldo automático a polling cada 2 s, junto a los eventos del frontend (peticiones a la API, cambios de estado del scraping, errores de red, acciones del usuario, avisos y `console.info/warn/error` interceptados sin alterar la consola). Filtros por origen `ALL` / `BACKEND` / `FRONTEND`, nivel `DEBUG` / `INFO` / `WARN` / `ERROR`, categoría y texto; auto-scroll, pausa, descarga `.log` y limpiar.
+
+## Logo (SVG, PNG o JPG)
+
+La cabecera muestra el logo buscando en `public/`:
+
+| Formato | Archivo |
+|---|---|
+| SVG | `public/logo.svg` |
+| PNG | `public/logo.png` |
+| JPG | `public/logo.jpg` (o `logo.jpeg`) |
+
+- Por defecto el orden es SVG → PNG → JPG; si un archivo falta se pasa al siguiente y, si no hay ninguno, se muestra la marca por defecto.
+- Pulsa el logo (o el icono de imagen de la cabecera) para elegir el formato preferido, ver cuáles están disponibles o subir un logo propio (SVG, PNG o JPG, hasta 1,5 MB, guardado solo en este navegador).
+- Para cambiarlo de forma permanente, reemplaza los archivos de `public/` con el mismo nombre. `index.html` usa `logo.svg` como favicon.
+
 ## Estructura
 
 ```
 src/
-├── App.tsx                 # Navegación lateral / pestañas móviles
+├── App.tsx                 # Cabecera con logo, navegación lateral / pestañas móviles
 ├── main.tsx
 ├── index.css               # Tailwind v4 + tokens de diseño (modo oscuro)
 ├── types/api.ts            # Tipos idénticos a los esquemas del backend
 ├── lib/
 │   ├── api.ts              # Cliente HTTP (VITE_API_URL / proxy)
 │   ├── AppContext.tsx      # Estado global: salud, servicios, estado del scraping (polling)
+│   ├── LogsContext.tsx     # Logs del backend en vivo (SSE con respaldo a polling)
+│   ├── clientLog.ts        # Registro de eventos del frontend y captura segura de consola
+│   ├── logo.ts             # Preferencia de logo (SVG/PNG/JPG/subido) y detección de archivos
 │   ├── catalog.ts          # Colores, iconos y guías por origen/tipo de servicio
 │   ├── snippets.ts         # Guías y fragmentos por plataforma
 │   └── format.ts
 ├── hooks/                  # usePolling, useDebounced, useCopy
-├── components/ui/          # Botones, campos, modal, toasts, bloques de código…
-└── views/                  # ContactsView, ScrapeView, ServicesView, WebhookView
+├── components/
+│   ├── AppLogo.tsx         # Logo con respaldo SVG → PNG → JPG → marca por defecto
+│   ├── LogoSettings.tsx    # Selector y subida de logo
+│   └── ui/                 # Botones, campos, modal, toasts, bloques de código…
+└── views/                  # ContactsView, ScrapeView, ServicesView, WebhookView, TerminalView
 ```

@@ -333,3 +333,44 @@ export interface RotateKeyResult {
   api_key: string
   api_key_hint: string
 }
+
+// ---------------------------------------------------------------- terminal / logs
+export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARN', 'ERROR'] as const
+export type LogLevel = (typeof LOG_LEVELS)[number]
+export type LogSource = 'backend' | 'frontend'
+
+export const BACKEND_LOG_CATEGORIES = [
+  'server',
+  'http',
+  'orchestrator',
+  'rotation',
+  'fallback',
+  'webhook',
+  'services',
+  'contacts',
+] as const
+export type BackendLogCategory = (typeof BACKEND_LOG_CATEGORIES)[number]
+
+export interface BackendLogEntry {
+  id: number
+  ts: string
+  source: 'backend'
+  level: LogLevel
+  category: BackendLogCategory | string
+  message: string
+  logger: string | null
+}
+
+export interface LogPage {
+  items: BackendLogEntry[]
+  last_id: number
+  buffer_size: number
+  capacity: number
+  categories: string[]
+  levels: LogLevel[]
+  subscribers: number
+}
+
+export interface ClearLogsResult {
+  cleared: number
+}

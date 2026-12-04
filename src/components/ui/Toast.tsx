@@ -1,5 +1,6 @@
 import { CircleCheck, CircleExclamationPoint, Info, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { clientLog } from '../../lib/clientLog'
 import { cn } from './cn'
 
 type Tone = 'success' | 'error' | 'info'
@@ -29,6 +30,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback(
     (tone: Tone, title: string, description?: string) => {
+      clientLog(tone === 'error' ? 'ERROR' : 'INFO', 'ui', description ? `${title}: ${description}` : title)
       const id = nextId++
       setItems((list) => [...list.slice(-3), { id, tone, title, description }])
       setTimeout(() => dismiss(id), tone === 'error' ? 7000 : 4200)
