@@ -1,79 +1,72 @@
-# React + TypeScript + Vite
-
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is enabled on this template. See [this documentation](https://react.dev/learn/react-compiler) for more information.
-
-Note: This will impact Vite dev & build performances.
-You can also try [the experimental native React Compiler support in plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md#rust-react-compiler) by using `compiler: true` in the plugin options instead of using the Babel plugin.
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
 # Publicity-Ton-Front
+
+Panel web de **Publicity-Ton** construido con **Vite + React + TypeScript + Tailwind CSS + Lucide Icons** (React Compiler activado). Se conecta a `Publicity-Ton-Back` (FastAPI) para gestionar la base de datos común de contactos públicos (correos y teléfonos).
+
+## Puesta en marcha
+
+```bash
+cd Publicity-Ton-Front
+npm install
+cp .env.example .env    # opcional
+npm run dev             # http://localhost:5173
+```
+
+El backend debe estar corriendo (por defecto en `http://127.0.0.1:8000`):
+
+```bash
+cd ../Publicity-Ton-Back
+fastapi dev app/main.py
+```
+
+Otros comandos:
+
+```bash
+npm run build     # tsc -b && vite build -> dist/
+npm run preview   # sirve dist/ con el mismo proxy hacia el backend
+npm run lint      # oxlint
+```
+
+## Conexión con el backend
+
+| Variable | Uso |
+|---|---|
+| `VITE_API_URL` | URL base que usa el navegador para llamar a la API. **Vacía** (recomendado en desarrollo) = rutas relativas `/api/...` a través del proxy de Vite. En producción, por ejemplo `https://api.mi-dominio.com` (añádelo a `CORS_ORIGINS` del backend). |
+| `VITE_PROXY_TARGET` | Destino del proxy de `vite.config.ts` para `/api`, `/docs` y `/openapi.json` (por defecto `http://127.0.0.1:8000`). |
+
+Los tipos de `src/types/api.ts` reflejan exactamente los esquemas Pydantic del backend, y `src/lib/api.ts` cubre todos sus endpoints:
+
+| Pantalla | Endpoints |
+|---|---|
+| Base de datos | `GET /api/stats`, `GET /api/contacts`, `GET /api/contacts/export`, `DELETE /api/contacts/{id}` |
+| Scraping | `POST /api/scrape/start`, `GET /api/scrape/status` (cada 2 s mientras está activo), `POST /api/scrape/stop`, `GET /api/scrape/pending` |
+| Servicios | `GET/POST /api/services`, `PUT /api/services/{id}`, `PATCH /api/services/{id}/toggle`, `POST /api/services/{id}/reset-limit`, `POST /api/services/reset-all`, `POST /api/services/{id}/test`, `DELETE /api/services/{id}` |
+| Webhook | `GET /api/webhook/info`, `POST /api/webhook/rotate-key`, `GET /api/webhook/schema`, `POST /api/webhook/ingest` (prueba con `dry_run`) |
+| General | `GET /api/health`, `GET /api/meta` |
+
+Si el backend tiene `ADMIN_API_KEY`, el panel pide la clave (se guarda solo en el navegador) y la envía en la cabecera `X-Admin-Key`.
+
+## Vistas
+
+1. **Base de datos común**: total de contactos, correos únicos, teléfonos únicos y servicios activos; desglose por origen (n8n, Dify, Make, Zapier, Coze, Botpress, **Gemini**, agente propio, motor interno) y por servicio validador del motor interno; búsqueda instantánea, filtro por `service_origin`, paginación y exportación CSV/JSON con los filtros aplicados.
+2. **Centro de scraping**: carga masiva de URLs (pegar o archivo `.txt`/`.csv`), tamaño de lote (10 por defecto), modo de turnos, servicios incluidos, robots.txt y respaldo regex. El monitor muestra el servicio en turno (incluido Gemini), las 10 tareas del lote con su estado, progreso, rotaciones automáticas, uso por servicio, resultados recientes y registro de eventos.
+3. **Servicios y turnos**: alta, edición, activación/desactivación, prueba de conexión, reinicio de cuota diaria (individual o de todos) y eliminación de servicios `n8n`, `Dify`, `Make`, `Zapier`, `Coze`, `Botpress`, `Gemini` y `openai_compatible`, con `batch_size = 10` por defecto.
+4. **Webhook para agentes**: URL `POST /api/webhook/ingest`, cabecera `X-API-Key` (mostrar, copiar, regenerar), URL pública para túneles, guías y fragmentos listos para copiar para **n8n, Dify, Make, Zapier, Coze, Botpress y Gemini** (Python, function calling y Apps Script), probador del webhook y JSON Schema del payload.
+
+## Estructura
+
+```
+src/
+├── App.tsx                 # Navegación lateral / pestañas móviles
+├── main.tsx
+├── index.css               # Tailwind v4 + tokens de diseño (modo oscuro)
+├── types/api.ts            # Tipos idénticos a los esquemas del backend
+├── lib/
+│   ├── api.ts              # Cliente HTTP (VITE_API_URL / proxy)
+│   ├── AppContext.tsx      # Estado global: salud, servicios, estado del scraping (polling)
+│   ├── catalog.ts          # Colores, iconos y guías por origen/tipo de servicio
+│   ├── snippets.ts         # Guías y fragmentos por plataforma
+│   └── format.ts
+├── hooks/                  # usePolling, useDebounced, useCopy
+├── components/ui/          # Botones, campos, modal, toasts, bloques de código…
+└── views/                  # ContactsView, ScrapeView, ServicesView, WebhookView
+```

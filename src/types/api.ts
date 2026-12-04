@@ -1,0 +1,335 @@
+// Tipos que reflejan exactamente los esquemas Pydantic de Publicity-Ton-Back.
+
+export const SERVICE_ORIGINS = [
+  'n8n',
+  'dify',
+  'make',
+  'zapier',
+  'coze',
+  'botpress',
+  'gemini',
+  'custom_agent',
+  'internal_scraper',
+] as const
+export type ServiceOrigin = (typeof SERVICE_ORIGINS)[number]
+
+export const WEBHOOK_ORIGINS = SERVICE_ORIGINS.filter((o) => o !== 'internal_scraper') as Exclude<
+  ServiceOrigin,
+  'internal_scraper'
+>[]
+export type WebhookOrigin = Exclude<ServiceOrigin, 'internal_scraper'>
+
+export const SERVICE_TYPES = [
+  'n8n',
+  'dify',
+  'make',
+  'zapier',
+  'coze',
+  'botpress',
+  'gemini',
+  'openai_compatible',
+] as const
+export type ServiceType = (typeof SERVICE_TYPES)[number]
+
+export const EXTRACTORS = [...SERVICE_TYPES, 'regex'] as const
+export type Extractor = (typeof EXTRACTORS)[number]
+
+// ---------------------------------------------------------------- meta / health
+export interface HealthOut {
+  status: 'ok' | 'degraded'
+  database: 'ok' | 'error'
+  version: string
+  time: string
+}
+
+export interface MetaOut {
+  app: string
+  version: string
+  admin_auth_enabled: boolean
+  origins: ServiceOrigin[]
+  webhook_origins: WebhookOrigin[]
+  service_types: ServiceType[]
+  extractors: Extractor[]
+  scrape_running: boolean
+  defaults: {
+    batch_size: number
+    max_batch_size: number
+    max_urls_per_job: number
+    respect_robots_txt: boolean
+    gemini_model: string
+    gemini_base_url: string
+    dify_url: string
+    coze_url: string
+    max_service_failures: number
+    auto_reset_daily_limits: boolean
+  }
+}
+
+// ---------------------------------------------------------------- contactos
+export interface Contact {
+  id: number
+  email: string | null
+  phone: string | null
+  source_url: string | null
+  service_origin: ServiceOrigin
+  batch_id: string | null
+  extracted_by: Extractor | null
+  created_at: string
+}
+
+export interface ContactPage {
+  items: Contact[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+}
+
+export type HasFilter = 'email' | 'phone' | 'both'
+export type ContactSort = 'created_at' | 'email' | 'phone' | 'service_origin' | 'id'
+
+export interface ContactQuery {
+  page?: number
+  page_size?: number
+  q?: string
+  service_origin?: ServiceOrigin | ''
+  batch_id?: string
+  has?: HasFilter | ''
+  sort?: ContactSort
+  order?: 'asc' | 'desc'
+}
+
+export interface StatsOut {
+  total_contacts: number
+  unique_emails: number
+  unique_phones: number
+  contacts_with_email: number
+  contacts_with_phone: number
+  contacts_with_both: number
+  last_24h_contacts: number
+  last_contact_at: string | null
+  active_services: number
+  available_services: number
+  total_services: number
+  exhausted_services: number
+  by_origin: Record<ServiceOrigin, number>
+  by_extractor: Record<Extractor, number>
+}
+
+// ---------------------------------------------------------------- servicios
+export type ServiceStatus = 'active' | 'inactive' | 'exhausted'
+
+export interface AgentService {
+  id: number
+  name: string
+  service_type: ServiceType
+  endpoint_url: string | null
+  effective_endpoint: string | null
+  model_name: string | null
+  batch_size: number
+  is_active: boolean
+  daily_limit_reached: boolean
+  requests_count: number
+  total_requests: number
+  priority: number
+  consecutive_failures: number
+  last_error: string | null
+  last_used_at: string | null
+  limit_reached_at: string | null
+  created_at: string
+  updated_at: string
+  has_api_key: boolean
+  api_key_masked: string | null
+  status: ServiceStatus
+}
+
+export interface ServiceCreate {
+  name: string
+  service_type: ServiceType
+  endpoint_url?: string | null
+  api_key?: string | null
+  model_name?: string | null
+  batch_size?: number
+  is_active?: boolean
+  priority?: number
+}
+
+export type ServiceUpdate = Partial<ServiceCreate>
+
+export interface ServiceTestResult {
+  ok: boolean
+  service_id: number
+  service_type: ServiceType
+  status: 'ok' | 'delegated' | 'exhausted' | 'error'
+  message: string
+  latency_ms: number
+  contacts: Array<Record<string, unknown>>
+  raw_preview: string | null
+}
+
+// ---------------------------------------------------------------- scraping
+export type JobStatus = 'idle' | 'running' | 'stopping' | 'completed' | 'stopped' | 'exhausted' | 'failed'
+export type ItemState = 'queued' | 'fetching' | 'extracting' | 'done' | 'failed' | 'requeued' | 'delegated'
+export type RotationMode = 'round_robin' | 'sticky'
+
+export interface ScrapeStartRequest {
+  urls: string[] | string
+  batch_size?: number
+  use_ai?: boolean
+  fallback_to_regex?: boolean
+  respect_robots_txt?: boolean | null
+  rotation_mode?: RotationMode
+  service_ids?: number[] | null
+}
+
+export interface ServiceRef {
+  id: number | null
+  name: string
+  service_type: ServiceType | 'regex'
+  model_name: string | null
+}
+
+export interface BatchItem {
+  url: string
+  state: ItemState
+  found: number
+  saved: number
+  duplicates: number
+  error: string | null
+}
+
+export interface CurrentBatch {
+  batch_id: string
+  number: number
+  size: number
+  service: ServiceRef
+  started_at: string
+  items: BatchItem[]
+}
+
+export interface RotationEvent {
+  at: string
+  batch_number: number
+  kind: 'turn' | 'auto'
+  from_service: ServiceRef | null
+  to_service: ServiceRef | null
+  reason: string
+}
+
+export interface ServiceUsage {
+  service: ServiceRef
+  batches: number
+  urls: number
+  contacts_saved: number
+  errors: number
+}
+
+export interface UrlResult {
+  url: string
+  status: 'done' | 'failed' | 'delegated'
+  service_name: string | null
+  extractor: string | null
+  found: number
+  saved: number
+  duplicates: number
+  error: string | null
+  finished_at: string
+}
+
+export interface LogEvent {
+  at: string
+  level: 'info' | 'warning' | 'error' | 'success'
+  message: string
+}
+
+export interface JobSettings {
+  batch_size: number
+  use_ai: boolean
+  fallback_to_regex: boolean
+  respect_robots_txt: boolean
+  rotation_mode: RotationMode
+  service_ids: number[] | null
+}
+
+export interface ScrapeStatus {
+  job_id: string | null
+  status: JobStatus
+  message: string | null
+  is_running: boolean
+  started_at: string | null
+  finished_at: string | null
+  elapsed_seconds: number
+  settings: JobSettings | null
+  total: number
+  pending: number
+  in_progress: number
+  processed: number
+  failed: number
+  delegated: number
+  progress: number
+  contacts_found: number
+  saved: number
+  ignored_duplicates: number
+  batch_number: number
+  current_service: ServiceRef | null
+  current_batch: CurrentBatch | null
+  rotations_count: number
+  turn_changes: number
+  rotations: RotationEvent[]
+  service_usage: ServiceUsage[]
+  recent_results: UrlResult[]
+  events: LogEvent[]
+  pending_preview: string[]
+}
+
+export interface ScrapeStartResponse {
+  accepted: number
+  discarded: number
+  status: ScrapeStatus
+}
+
+// ---------------------------------------------------------------- webhook
+export interface IngestContact {
+  email?: string | null
+  phone?: string | null
+  source_url?: string | null
+}
+
+export interface IngestPayload {
+  service_origin?: WebhookOrigin | string | null
+  batch_id?: string | null
+  source_url?: string | null
+  contacts: IngestContact[]
+  dry_run?: boolean
+}
+
+export interface IngestResponse {
+  status: 'ok'
+  service_origin: WebhookOrigin
+  batch_id: string
+  received: number
+  valid: number
+  invalid: number
+  saved: number
+  ignored_duplicates: number
+  dry_run: boolean
+}
+
+export interface WebhookInfo {
+  method: 'POST'
+  endpoint_path: string
+  url: string
+  header_name: string
+  api_key: string
+  api_key_hint: string
+  key_source: 'env' | 'file'
+  allowed_origins: WebhookOrigin[]
+  max_contacts_per_ingest: number
+  example_payload: IngestPayload
+  example_response: IngestResponse
+}
+
+export interface RotateKeyResult {
+  api_key: string
+  api_key_hint: string
+}
