@@ -20,6 +20,7 @@ import { useToast } from '../components/ui/Toast'
 import { cn } from '../components/ui/cn'
 import { useApp } from '../lib/AppContext'
 import { api, errorMessage } from '../lib/api'
+import { clientLog } from '../lib/clientLog'
 import { SERVICE_GUIDES, catalog } from '../lib/catalog'
 import { fmtNumber, fmtRelative, fmtTime } from '../lib/format'
 import {
@@ -109,6 +110,39 @@ function ServiceForm({
   const [showKey, setShowKey] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<ServiceTestResult | null>(null)
+
+  /** Prueba la configuración del formulario sin guardarla (reutiliza la clave guardada al editar). */
+  const testDraft = async () => {
+    const problems = validate(form, editing)
+    setErrors(problems)
+    if (problems.length) return
+    setTesting(true)
+    setTestResult(null)
+    try {
+      const result = await api.services.testConfig({
+        name: form.name.trim() || 'Prueba de conexión',
+        service_type: form.service_type,
+        endpoint_url: form.endpoint_url.trim() || null,
+        api_key: form.clear_key ? null : form.api_key.trim() || null,
+        model_name: form.model_name.trim() || null,
+        batch_size: form.batch_size,
+        priority: form.priority,
+        service_id: editing && !form.clear_key && !form.api_key.trim() ? editing.id : null,
+      })
+      setTestResult(result)
+      clientLog(
+        result.ok ? 'INFO' : 'WARN',
+        'network',
+        `Prueba de ${form.name.trim() || catalog(form.service_type).label} sin guardar: ${result.status} (${result.latency_ms} ms) ${result.message}`,
+      )
+    } catch (err) {
+      setErrors([errorMessage(err)])
+    } finally {
+      setTesting(false)
+    }
+  }
 
   const guide = SERVICE_GUIDES[form.service_type]
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
@@ -168,6 +202,9 @@ function ServiceForm({
         <>
           <Button variant="ghost" onClick={onClose}>
             Cancelar
+          </Button>
+          <Button icon={FlaskConical} loading={testing} onClick={() => void testDraft()}>
+            Probar conexión
           </Button>
           <Button variant="primary" type="submit" form="service-form" loading={saving}>
             {editing ? 'Guardar cambios' : 'Crear servicio'}
@@ -318,6 +355,8 @@ function ServiceForm({
         </div>
 
         <p className="rounded-xl bg-ink-800/70 px-3.5 py-3 text-[13px] leading-relaxed text-mist-300">{guide.notes}</p>
+
+        {testResult && <TestResultPanel result={testResult} onClose={() => setTestResult(null)} />}
 
         {errors.length > 0 && (
           <ul className="space-y-1 rounded-xl bg-bad-400/8 px-3.5 py-3 text-[13px] text-bad-400 ring-1 ring-bad-400/25" role="alert">

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { usePolling } from '../hooks/usePolling'
 import type { AgentService, HealthOut, MetaOut, ScrapeStatus } from '../types/api'
-import { api, errorMessage } from './api'
+import { api, errorMessage, subscribeApiConfig } from './api'
 import { clientLog } from './clientLog'
 
 /** Registra en la terminal los cambios de estado del scraping observados por el panel. */
@@ -129,6 +129,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void refreshScrape()
     void refreshServices()
   }, [refreshBackend, refreshScrape, refreshServices])
+
+  // Al cambiar la URL de la API o la clave admin se recarga todo contra el nuevo backend, sin recargar la página
+  useEffect(
+    () =>
+      subscribeApiConfig((change) => {
+        if (change === 'base') {
+          backendOnline.current = null
+          lastStatus.current = null
+          wasRunning.current = false
+          setScrapeState(null)
+          setServices([])
+        }
+        void refreshBackend()
+        void refreshScrape()
+        void refreshServices()
+        setDataVersion((v) => v + 1)
+      }),
+    [refreshBackend, refreshScrape, refreshServices],
+  )
 
   const running = Boolean(scrape?.is_running)
 

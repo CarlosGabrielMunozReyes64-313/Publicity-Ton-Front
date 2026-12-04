@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { clientLog } from './clientLog'
 import type {
   AgentService,
@@ -14,43 +15,167 @@ import type {
   ScrapeStartResponse,
   ScrapeStatus,
   ServiceCreate,
+  ServiceTestConfig,
   ServiceTestResult,
   ServiceUpdate,
   StatsOut,
   WebhookInfo,
 } from '../types/api'
 
-/** URL base del backend. Vacía = mismo origen (proxy de Vite en desarrollo). */
-export const API_BASE = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '')
-
+// ------------------------------------------------------------------ configuración de conexión
 const ADMIN_KEY_STORAGE = 'publicity-ton.admin-key'
+const API_BASE_STORAGE = 'publicity-ton.api-base'
+const API_HISTORY_STORAGE = 'publicity-ton.api-history'
 
-function readStorage(key: string): string {
+function readStorage(key: string): string | null {
   try {
-    return localStorage.getItem(key) ?? ''
+    return localStorage.getItem(key)
   } catch {
-    return ''
+    return null
   }
 }
 
-let adminKey = readStorage(ADMIN_KEY_STORAGE)
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
+
+/**
+ * Normaliza una URL base del backend pegada por el usuario.
+ * - '' = mismo origen (proxy de Vite).
+ * - Añade el esquema si falta y elimina rutas /api/... o /docs pegadas por error.
+ * Devuelve null si no es una URL http(s) válida.
+ */
+export function normalizeApiBase(input: string): string | null {
+  let value = (input ?? '').trim()
+  if (!value) return ''
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+    const local = /^(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/:]+\.local)/i.test(value)
+    value = `${local ? 'http' : 'https'}://${value}`
+  }
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return null
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) return null
+  let path = url.pathname.replace(/\/+$/, '')
+  const cut = path.search(/\/(api|docs|openapi\.json)(\/|$)/)
+  if (cut !== -1) path = path.slice(0, cut)
+  return `${url.protocol}//${url.host}${path}`
+}
+
+/** URL base definida al compilar (VITE_API_URL). Vacía = mismo origen. */
+export const DEFAULT_API_BASE = normalizeApiBase(import.meta.env.VITE_API_URL ?? '') ?? ''
+
+function initialBase(): string {
+  const stored = readStorage(API_BASE_STORAGE)
+  if (stored === null) return DEFAULT_API_BASE
+  return normalizeApiBase(stored) ?? DEFAULT_API_BASE
+}
+
+let apiBase = initialBase()
+let adminKey = readStorage(ADMIN_KEY_STORAGE) ?? ''
+
+export type ApiConfigChange = 'base' | 'admin'
+const configListeners = new Set<(change: ApiConfigChange) => void>()
+
+/** Notifica a los contextos (datos, terminal) para reconectar sin recargar la página. */
+export function subscribeApiConfig(listener: (change: ApiConfigChange) => void): () => void {
+  configListeners.add(listener)
+  return () => {
+    configListeners.delete(listener)
+  }
+}
+
+export interface ApiConfigSnapshot {
+  base: string
+  adminKey: string
+  custom: boolean
+}
+
+let configSnapshot: ApiConfigSnapshot = {
+  base: apiBase,
+  adminKey,
+  custom: readStorage(API_BASE_STORAGE) !== null,
+}
+
+function notifyConfig(change: ApiConfigChange) {
+  configSnapshot = { base: apiBase, adminKey, custom: readStorage(API_BASE_STORAGE) !== null }
+  configListeners.forEach((listener) => listener(change))
+}
+
+const getConfigSnapshot = () => configSnapshot
+
+/** Configuración de conexión reactiva (URL base, clave admin) para usar en componentes. */
+export function useApiConfig(): ApiConfigSnapshot {
+  return useSyncExternalStore(subscribeApiConfig, getConfigSnapshot, getConfigSnapshot)
+}
+
+export function getApiBase(): string {
+  return apiBase
+}
+
+/** true si la URL base proviene de localStorage (no del valor por defecto). */
+export function isCustomApiBase(): boolean {
+  return readStorage(API_BASE_STORAGE) !== null
+}
+
+export function describeApiBase(base: string = apiBase): string {
+  return base || `${typeof window !== 'undefined' ? window.location.origin : ''} (mismo origen, proxy de Vite)`
+}
+
+export function getApiHistory(): string[] {
+  try {
+    const parsed = JSON.parse(readStorage(API_HISTORY_STORAGE) ?? '[]')
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** Cambia la URL base en caliente. `null` vuelve al valor por defecto (VITE_API_URL o mismo origen). */
+export function setApiBase(value: string | null): string {
+  const previous = apiBase
+  if (value === null) {
+    writeStorage(API_BASE_STORAGE, null)
+    apiBase = DEFAULT_API_BASE
+  } else {
+    const normalized = normalizeApiBase(value)
+    if (normalized === null) throw new Error('La URL de la API no es válida (usa http:// o https://)')
+    writeStorage(API_BASE_STORAGE, normalized)
+    apiBase = normalized
+    if (normalized) {
+      const history = [normalized, ...getApiHistory().filter((h) => h !== normalized)].slice(0, 6)
+      writeStorage(API_HISTORY_STORAGE, JSON.stringify(history))
+    }
+  }
+  if (apiBase !== previous) {
+    clientLog('INFO', 'network', `URL de la API cambiada: ${describeApiBase(previous)} → ${describeApiBase(apiBase)}`)
+  }
+  notifyConfig('base')
+  return apiBase
+}
 
 export function getAdminKey(): string {
   return adminKey
 }
 
 export function setAdminKey(value: string): void {
-  adminKey = value.trim()
-  try {
-    if (adminKey) localStorage.setItem(ADMIN_KEY_STORAGE, adminKey)
-    else localStorage.removeItem(ADMIN_KEY_STORAGE)
-  } catch {
-    /* almacenamiento no disponible */
-  }
+  const next = value.trim()
+  const changed = next !== adminKey
+  adminKey = next
+  writeStorage(ADMIN_KEY_STORAGE, adminKey || null)
+  if (changed) notifyConfig('admin')
 }
 
-export function apiUrl(path: string): string {
-  return `${API_BASE}${path}`
+export function apiUrl(path: string, base: string = apiBase): string {
+  return `${base}${path}`
 }
 
 export class ApiError extends Error {
@@ -235,6 +360,8 @@ export const api = {
     resetLimit: (id: number) => request<AgentService>(`/api/services/${id}/reset-limit`, { method: 'POST' }),
     resetAll: () => request<{ reset: number }>('/api/services/reset-all', { method: 'POST' }),
     test: (id: number) => request<ServiceTestResult>(`/api/services/${id}/test`, { method: 'POST' }),
+    testConfig: (body: ServiceTestConfig) =>
+      request<ServiceTestResult>('/api/services/test-config', { method: 'POST', body }),
     remove: (id: number) => request<void>(`/api/services/${id}`, { method: 'DELETE' }),
   },
 }

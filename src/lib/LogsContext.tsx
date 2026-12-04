@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { BackendLogEntry } from '../types/api'
-import { api, errorMessage, logStreamUrl } from './api'
+import { api, errorMessage, logStreamUrl, subscribeApiConfig } from './api'
 import { clearClientLogs, clientLog, getClientLogs, subscribeClientLogs, type ClientLogEntry } from './clientLog'
 
 export type StreamState = 'connecting' | 'live' | 'polling' | 'offline'
@@ -166,6 +166,21 @@ export function LogsProvider({ children }: { children: ReactNode }) {
     changeStream('connecting')
     setGeneration((g) => g + 1)
   }, [changeStream])
+
+  // Nueva URL de API: los logs anteriores son de otro servidor; se vacía y se reconecta.
+  // Nueva clave admin: solo se reconecta (el stream SSE la lleva en la URL).
+  useEffect(
+    () =>
+      subscribeApiConfig((change) => {
+        if (change === 'base') {
+          lastId.current = 0
+          pending.current = []
+          setBackend([])
+        }
+        reconnect()
+      }),
+    [reconnect],
+  )
 
   const clear = useCallback(async (target: ClearTarget) => {
     if (target !== 'backend') clearClientLogs()

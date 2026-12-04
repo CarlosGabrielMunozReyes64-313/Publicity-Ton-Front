@@ -45,6 +45,10 @@ export interface HealthOut {
 export interface MetaOut {
   app: string
   version: string
+  /** Campos añadidos en la versión con conexión configurable (opcionales por compatibilidad) */
+  server_time?: string
+  public_base_url?: string | null
+  cors?: { allow_all: boolean; origins: string[]; origin_regex: string | null }
   admin_auth_enabled: boolean
   origins: ServiceOrigin[]
   webhook_origins: WebhookOrigin[]
@@ -156,9 +160,16 @@ export interface ServiceCreate {
 
 export type ServiceUpdate = Partial<ServiceCreate>
 
+/** Cuerpo de POST /api/services/test-config (probar sin guardar). */
+export interface ServiceTestConfig extends Omit<ServiceCreate, 'name'> {
+  name?: string
+  /** Reutiliza la api_key guardada de este servicio si no se envía otra */
+  service_id?: number | null
+}
+
 export interface ServiceTestResult {
   ok: boolean
-  service_id: number
+  service_id: number | null
   service_type: ServiceType
   status: 'ok' | 'delegated' | 'exhausted' | 'error'
   message: string

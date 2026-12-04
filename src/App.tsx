@@ -2,6 +2,7 @@ import {
   Database,
   ImageUp,
   KeyRound,
+  PlugZap,
   Radar,
   RefreshCw,
   Server,
@@ -20,17 +21,18 @@ import { ToastProvider, useToast } from './components/ui/Toast'
 import { cn } from './components/ui/cn'
 import { AppProvider, useApp } from './lib/AppContext'
 import { LogsProvider, useLogs } from './lib/LogsContext'
-import { getAdminKey, setAdminKey } from './lib/api'
+import { describeApiBase, getAdminKey, setAdminKey, useApiConfig } from './lib/api'
 import { catalog } from './lib/catalog'
 import { clientLog } from './lib/clientLog'
 import { fmtNumber } from './lib/format'
+import ConnectionView from './views/ConnectionView'
 import ContactsView from './views/ContactsView'
 import ScrapeView from './views/ScrapeView'
 import ServicesView from './views/ServicesView'
 import TerminalView from './views/TerminalView'
 import WebhookView from './views/WebhookView'
 
-type ViewId = 'contactos' | 'scraping' | 'servicios' | 'webhook' | 'terminal'
+type ViewId = 'contactos' | 'scraping' | 'servicios' | 'webhook' | 'terminal' | 'conexion'
 
 const NAV: Array<{ id: ViewId; label: string; hint: string; icon: LucideIcon }> = [
   { id: 'contactos', label: 'Base de datos', hint: 'Contactos y métricas', icon: Database },
@@ -38,6 +40,7 @@ const NAV: Array<{ id: ViewId; label: string; hint: string; icon: LucideIcon }> 
   { id: 'servicios', label: 'Servicios', hint: 'Turnos y cuotas', icon: Server },
   { id: 'webhook', label: 'Webhook', hint: 'Agentes externos', icon: Webhook },
   { id: 'terminal', label: 'Terminal', hint: 'Logs en vivo', icon: SquareTerminal },
+  { id: 'conexion', label: 'Conexión', hint: 'URL de la API y claves', icon: PlugZap },
 ]
 
 function readHash(): ViewId {
@@ -71,18 +74,27 @@ function JobBadge({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-function BackendStatus({ onAdminKey }: { onAdminKey: () => void }) {
+function BackendStatus({ onAdminKey, onConnection }: { onAdminKey: () => void; onConnection: () => void }) {
   const { health, backendError, meta, refreshBackend } = useApp()
   const online = Boolean(health) && !backendError
-  const needsKey = meta?.admin_auth_enabled && !getAdminKey()
+  const { base, adminKey } = useApiConfig()
+  const needsKey = meta?.admin_auth_enabled && !adminKey
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2 rounded-xl px-2 py-1.5">
         <span className={cn('size-2 shrink-0 rounded-full', online ? 'bg-ok-400' : 'bg-bad-400')} aria-hidden />
-        <div className="min-w-0 flex-1 text-[12.5px] leading-tight">
-          <p className="text-mist-200">{online ? 'Backend conectado' : 'Backend sin conexión'}</p>
-          <p className="truncate text-mist-500">{online ? `Versión ${health?.version}` : 'Revisa el servidor FastAPI'}</p>
-        </div>
+        <button
+          type="button"
+          onClick={onConnection}
+          className="min-w-0 flex-1 text-left text-[12.5px] leading-tight"
+          title={`API: ${describeApiBase(base)}`}
+        >
+          <span className="block text-mist-200">{online ? 'Backend conectado' : 'Backend sin conexión'}</span>
+          <span className="block truncate text-mist-500">
+            {base ? base.replace(/^https?:\/\//, '') : 'mismo origen'}
+            {online ? `, v${health?.version}` : ''}
+          </span>
+        </button>
         <IconButton icon={RefreshCw} label="Reintentar conexión" onClick={() => void refreshBackend()} />
       </div>
       {meta?.admin_auth_enabled && (
@@ -152,6 +164,7 @@ function AdminKeyModal({ open, onClose }: { open: boolean; onClose: () => void }
 
 function TopBar({ view, onNavigate, onLogo }: { view: ViewId; onNavigate: (id: ViewId) => void; onLogo: () => void }) {
   const { scrape, health, backendError } = useApp()
+  const { base } = useApiConfig()
   const online = Boolean(health) && !backendError
   const current = NAV.find((n) => n.id === view)
   return (
@@ -186,13 +199,15 @@ function TopBar({ view, onNavigate, onLogo }: { view: ViewId; onNavigate: (id: V
             <span className="tabular">{fmtNumber(Math.round(scrape.progress))}%</span>
           </button>
         )}
-        <span
-          className="hidden items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-mist-400 sm:flex"
-          title={online ? `Backend ${health?.version}` : 'Backend sin conexión'}
+        <button
+          type="button"
+          onClick={() => onNavigate('conexion')}
+          className="hidden items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-mist-400 hover:bg-ink-850 hover:text-mist-200 sm:flex"
+          title={`${online ? `Backend ${health?.version}` : 'Backend sin conexión'}: ${describeApiBase(base)}`}
         >
           <span className={cn('size-2 rounded-full', online ? 'bg-ok-400' : 'bg-bad-400')} aria-hidden />
           {online ? 'Conectado' : 'Sin conexión'}
-        </span>
+        </button>
         <IconButton icon={ImageUp} label="Logo de la página" onClick={onLogo} />
       </div>
     </header>
@@ -203,8 +218,9 @@ function Shell() {
   const [view, setView] = useState<ViewId>(readHash)
   const [adminOpen, setAdminOpen] = useState(false)
   const [logoOpen, setLogoOpen] = useState(false)
-  const { scrape, services } = useApp()
+  const { scrape, services, health, backendError } = useApp()
   const { unreadErrors } = useLogs()
+  const online = Boolean(health) && !backendError
 
   useEffect(() => {
     const onHash = () => setView(readHash())
@@ -227,6 +243,7 @@ function Shell() {
     if (id === 'scraping' && scrape?.is_running) return { text: 'en curso', tone: 'bg-signal-400/15 text-signal-300' }
     if (id === 'servicios' && exhausted)
       return { text: `${exhausted} agotado${exhausted === 1 ? '' : 's'}`, tone: 'bg-bad-400/12 text-bad-400' }
+    if (id === 'conexion' && !online) return { text: 'revisar', tone: 'bg-bad-400/12 text-bad-400' }
     if (id === 'terminal' && unreadErrors && view !== 'terminal')
       return { text: `${unreadErrors} error${unreadErrors === 1 ? '' : 'es'}`, tone: 'bg-bad-400/12 text-bad-400' }
     return null
@@ -279,7 +296,7 @@ function Shell() {
           </nav>
           <div className="mt-auto space-y-3">
             <JobBadge onOpen={() => go('scraping')} />
-            <BackendStatus onAdminKey={() => setAdminOpen(true)} />
+            <BackendStatus onAdminKey={() => setAdminOpen(true)} onConnection={() => go('conexion')} />
           </div>
         </aside>
 
@@ -305,7 +322,7 @@ function Shell() {
               >
                 <Icon className={cn('size-4', active && 'text-signal-400')} aria-hidden />
                 {item.label}
-                {badge && item.id === 'terminal' && <span className="size-1.5 rounded-full bg-bad-400" aria-hidden />}
+                {badge && (item.id === 'terminal' || item.id === 'conexion') && <span className="size-1.5 rounded-full bg-bad-400" aria-hidden />}
               </button>
             )
           })}
@@ -328,8 +345,9 @@ function Shell() {
             <div hidden={view !== 'terminal'}>
               <TerminalView active={view === 'terminal'} />
             </div>
+            <div hidden={view !== 'conexion'}>{view === 'conexion' && <ConnectionView />}</div>
             <div className="mt-10 lg:hidden">
-              <BackendStatus onAdminKey={() => setAdminOpen(true)} />
+              <BackendStatus onAdminKey={() => setAdminOpen(true)} onConnection={() => go('conexion')} />
             </div>
           </div>
         </main>

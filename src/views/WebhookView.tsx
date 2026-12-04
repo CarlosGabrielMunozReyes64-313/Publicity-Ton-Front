@@ -10,7 +10,7 @@ import { Toggle } from '../components/ui/Toggle'
 import { useToast } from '../components/ui/Toast'
 import { cn } from '../components/ui/cn'
 import { useApp } from '../lib/AppContext'
-import { API_BASE, api, apiUrl, errorMessage } from '../lib/api'
+import { api, apiUrl, errorMessage, useApiConfig } from '../lib/api'
 import { catalog } from '../lib/catalog'
 import { buildGuides, examplePayload, RESPONSE_FOR_ENGINE, type PlatformId } from '../lib/snippets'
 import { WEBHOOK_ORIGINS, type IngestResponse, type WebhookInfo, type WebhookOrigin } from '../types/api'
@@ -31,7 +31,8 @@ function mask(key: string): string {
 
 export default function WebhookView({ active }: { active: boolean }) {
   const toast = useToast()
-  const { bumpData } = useApp()
+  const { bumpData, dataVersion } = useApp()
+  const { base: apiBase } = useApiConfig()
   const [info, setInfo] = useState<WebhookInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [schema, setSchema] = useState<Record<string, unknown> | null>(null)
@@ -60,7 +61,7 @@ export default function WebhookView({ active }: { active: boolean }) {
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- carga inicial desde el backend
     if (active) void load()
-  }, [active, load])
+  }, [active, load, dataVersion])
 
   const base = publicBase.trim().replace(/\/$/, '')
   const endpointUrl = base ? `${base}${info?.endpoint_path ?? '/api/webhook/ingest'}` : (info?.url ?? '')
@@ -210,7 +211,7 @@ export default function WebhookView({ active }: { active: boolean }) {
             </Field>
             <div className="flex flex-wrap gap-2">
               <a
-                href={apiUrl('/api/webhook/openapi.json')}
+                href={apiUrl('/api/webhook/openapi.json', apiBase)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-mist-300 ring-1 ring-ink-600 hover:bg-ink-800 hover:text-mist-100"
@@ -219,7 +220,7 @@ export default function WebhookView({ active }: { active: boolean }) {
                 <ExternalLink className="size-3.5" aria-hidden />
               </a>
               <a
-                href={apiUrl('/api/webhook/schema')}
+                href={apiUrl('/api/webhook/schema', apiBase)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-mist-300 ring-1 ring-ink-600 hover:bg-ink-800 hover:text-mist-100"
@@ -228,7 +229,7 @@ export default function WebhookView({ active }: { active: boolean }) {
                 <ExternalLink className="size-3.5" aria-hidden />
               </a>
               <a
-                href={`${API_BASE}/docs`}
+                href={apiUrl('/docs', apiBase)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-mist-300 ring-1 ring-ink-600 hover:bg-ink-800 hover:text-mist-100"
