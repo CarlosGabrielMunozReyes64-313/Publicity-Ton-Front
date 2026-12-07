@@ -160,6 +160,65 @@ export interface ServiceCreate {
 
 export type ServiceUpdate = Partial<ServiceCreate>
 
+// ------------------------------------------------------------------ exportar / importar agentes
+export const SERVICES_EXPORT_FORMAT = 'publicity-ton/agent-services'
+export const SERVICES_EXPORT_VERSION = 1
+
+/** Un agente tal como va en el archivo exportado (sin contadores ni estado de cuota). */
+export interface ServiceExportItem extends ServiceCreate {
+  batch_size: number
+  is_active: boolean
+  priority: number
+}
+
+/** Respuesta de GET /api/services/export. */
+export interface ServiceExport {
+  format: typeof SERVICES_EXPORT_FORMAT
+  version: number
+  exported_at: string
+  includes_api_keys: boolean
+  services: ServiceExportItem[]
+}
+
+/** Conexión del panel guardada en el archivo para abrirlo ya conectado en otro navegador. */
+export interface PanelConnection {
+  api_base?: string | null
+  admin_key?: string | null
+}
+
+/** Archivo que descarga el panel: la exportación del backend + (opcional) la conexión. */
+export interface ServicesConfigFile extends ServiceExport {
+  connection?: PanelConnection | null
+}
+
+export type ServiceImportMode = 'merge' | 'replace'
+
+export interface ServiceImportRequest {
+  format?: string
+  version?: number
+  services: ServiceExportItem[]
+  mode?: ServiceImportMode
+  dry_run?: boolean
+}
+
+export interface ServiceImportItem {
+  name: string
+  service_type: ServiceType
+  action: 'created' | 'updated' | 'unchanged' | 'deleted'
+  id: number | null
+  changes: string[]
+}
+
+export interface ServiceImportResult {
+  mode: ServiceImportMode
+  dry_run: boolean
+  created: number
+  updated: number
+  unchanged: number
+  deleted: number
+  items: ServiceImportItem[]
+}
+
 /** Cuerpo de POST /api/services/test-config (probar sin guardar). */
 export interface ServiceTestConfig extends Omit<ServiceCreate, 'name'> {
   name?: string

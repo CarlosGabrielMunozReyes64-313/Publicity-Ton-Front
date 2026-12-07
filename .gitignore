@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Exportaciones de agentes del panel (contienen claves)
+publicity-ton-agentes-*.json

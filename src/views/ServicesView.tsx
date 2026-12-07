@@ -1,4 +1,5 @@
 import {
+  Download,
   Eye,
   EyeOff,
   FlaskConical,
@@ -7,9 +8,11 @@ import {
   RotateCcw,
   Server,
   Trash,
+  Upload,
   X,
 } from 'lucide-react'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { ExportServicesDialog, ImportServicesDialog } from '../components/ServiceTransfer'
 import { Button, IconButton } from '../components/ui/Button'
 import { Field, Input } from '../components/ui/Field'
 import { ConfirmDialog, Modal } from '../components/ui/Modal'
@@ -413,6 +416,14 @@ export default function ServicesView({ active }: { active: boolean }) {
   const [busy, setBusy] = useState<Record<string, boolean>>({})
   const [tests, setTests] = useState<Record<number, ServiceTestResult>>({})
   const [resettingAll, setResettingAll] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+
+  const importButton = (
+    <Button icon={Upload} onClick={() => setImportOpen(true)}>
+      Importar agentes
+    </Button>
+  )
 
   useEffect(() => {
     if (active) void refreshServices()
@@ -504,6 +515,10 @@ export default function ServicesView({ active }: { active: boolean }) {
             <Button icon={RotateCcw} loading={resettingAll} onClick={() => void resetAll()} disabled={!services.length}>
               Reiniciar cuotas
             </Button>
+            {importButton}
+            <Button icon={Download} onClick={() => setExportOpen(true)} disabled={!services.length}>
+              Exportar agentes
+            </Button>
             <Button
               variant="primary"
               icon={Plus}
@@ -531,17 +546,23 @@ export default function ServicesView({ active }: { active: boolean }) {
 
       <Panel bodyClassName="p-0">
         {servicesError ? (
-          <EmptyState icon={<Server className="size-7" />} title="No se pudieron cargar los servicios">
+          <EmptyState icon={<Server className="size-7" />} title="No se pudieron cargar los servicios" action={importButton}>
             {servicesError}
+            <span className="mt-1 block">
+              ¿Es un navegador nuevo? Importa el archivo de agentes que exportaste y el panel quedará conectado.
+            </span>
           </EmptyState>
         ) : services.length === 0 ? (
           <EmptyState
             icon={<Server className="size-7" />}
             title="Todavía no hay servicios"
             action={
-              <Button variant="primary" icon={Plus} onClick={() => setFormOpen(true)}>
-                Añadir el primer servicio
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="primary" icon={Plus} onClick={() => setFormOpen(true)}>
+                  Añadir el primer servicio
+                </Button>
+                {importButton}
+              </div>
             }
           >
             Añade claves de Gemini, flujos de n8n, Make, Zapier, apps de Dify, workflows de Coze, bots de Botpress o
@@ -690,6 +711,20 @@ export default function ServicesView({ active }: { active: boolean }) {
           bumpData()
         }}
       />
+      )}
+
+      {exportOpen && (
+        <ExportServicesDialog open={exportOpen} count={services.length} onClose={() => setExportOpen(false)} />
+      )}
+      {importOpen && (
+        <ImportServicesDialog
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          onImported={() => {
+            void refreshServices()
+            bumpData()
+          }}
+        />
       )}
 
       <ConfirmDialog

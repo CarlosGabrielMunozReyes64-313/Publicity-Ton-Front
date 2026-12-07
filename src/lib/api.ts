@@ -15,6 +15,9 @@ import type {
   ScrapeStartResponse,
   ScrapeStatus,
   ServiceCreate,
+  ServiceExport,
+  ServiceImportRequest,
+  ServiceImportResult,
   ServiceTestConfig,
   ServiceTestResult,
   ServiceUpdate,
@@ -221,6 +224,8 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown
   headers?: Record<string, string>
   raw?: boolean
+  /** Conexión puntual distinta de la guardada (vista previa de un archivo importado). */
+  connection?: { base: string; adminKey: string }
 }
 
 // Consultas periódicas del panel: no se registran en la terminal salvo que fallen por HTTP
@@ -246,17 +251,18 @@ function shortPath(path: string): string {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, headers = {}, raw, ...init } = options
+  const { body, headers = {}, raw, connection, ...init } = options
   const method = (init.method ?? 'GET').toUpperCase()
   const quiet = isQuiet(method, path)
   const finalHeaders: Record<string, string> = { Accept: 'application/json', ...headers }
   if (body !== undefined) finalHeaders['Content-Type'] = 'application/json'
-  if (adminKey && !finalHeaders['X-Admin-Key']) finalHeaders['X-Admin-Key'] = adminKey
+  const key = connection ? connection.adminKey : adminKey
+  if (key && !finalHeaders['X-Admin-Key']) finalHeaders['X-Admin-Key'] = key
 
   const started = performance.now()
   let response: Response
   try {
-    response = await fetch(apiUrl(path), {
+    response = await fetch(apiUrl(path, connection ? connection.base : apiBase), {
       ...init,
       headers: finalHeaders,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -363,6 +369,10 @@ export const api = {
     testConfig: (body: ServiceTestConfig) =>
       request<ServiceTestResult>('/api/services/test-config', { method: 'POST', body }),
     remove: (id: number) => request<void>(`/api/services/${id}`, { method: 'DELETE' }),
+    exportConfig: (includeKeys: boolean) =>
+      request<ServiceExport>(`/api/services/export${buildQuery({ include_keys: includeKeys })}`),
+    importConfig: (body: ServiceImportRequest, connection?: { base: string; adminKey: string }) =>
+      request<ServiceImportResult>('/api/services/import', { method: 'POST', body, connection }),
   },
 }
 
