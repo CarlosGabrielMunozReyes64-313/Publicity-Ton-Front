@@ -14,6 +14,7 @@ import {
 import { catalog } from '../lib/catalog'
 import { clientLog } from '../lib/clientLog'
 import { fmtDateTime } from '../lib/format'
+import { useAuth } from '../lib/session'
 import {
   SERVICES_EXPORT_FORMAT,
   SERVICES_EXPORT_VERSION,
@@ -100,6 +101,8 @@ function SecretsWarning({ children }: { children: ReactNode }) {
 
 export function ExportServicesDialog({ open, onClose, count }: { open: boolean; onClose: () => void; count: number }) {
   const toast = useToast()
+  // Con sesión de usuario el panel se abre con correo y contraseña: el archivo no lleva la clave admin
+  const sessionMode = Boolean(useAuth().session)
   const [includeKeys, setIncludeKeys] = useState(true)
   const [includeConnection, setIncludeConnection] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -112,7 +115,7 @@ export function ExportServicesDialog({ open, onClose, count }: { open: boolean; 
       const doc = await api.services.exportConfig(includeKeys)
       const file: ServicesConfigFile = { ...doc }
       if (includeConnection) {
-        file.connection = { api_base: getApiBase() || null, admin_key: getAdminKey() || null }
+        file.connection = { api_base: getApiBase() || null, admin_key: sessionMode ? null : getAdminKey() || null }
       }
       const name = `publicity-ton-agentes-${todayStamp()}.json`
       downloadJson(file, name)
@@ -130,7 +133,8 @@ export function ExportServicesDialog({ open, onClose, count }: { open: boolean; 
     }
   }
 
-  const secrets = [includeKeys && 'las claves de tus agentes', includeConnection && 'la clave de administración del panel'].filter(Boolean)
+  const includesAdminKey = includeConnection && !sessionMode && Boolean(getAdminKey())
+  const secrets = [includeKeys && 'las claves de tus agentes', includesAdminKey && 'la clave de administración del panel'].filter(Boolean)
 
   return (
     <Modal
@@ -160,12 +164,16 @@ export function ExportServicesDialog({ open, onClose, count }: { open: boolean; 
           checked={includeConnection}
           onChange={setIncludeConnection}
           label="Incluir la conexión del panel"
-          description="URL de la API y clave de administración: al importar el archivo en otro navegador, el panel queda conectado sin escribir nada."
+          description={
+            sessionMode
+              ? 'URL de la API del backend. No incluye la clave de administración: con tu sesión no hace falta.'
+              : 'URL de la API y clave de administración: al importar el archivo en otro navegador, el panel queda conectado sin escribir nada.'
+          }
         />
         {secrets.length > 0 && (
           <SecretsWarning>
             El archivo llevará <strong className="text-mist-100">{secrets.join(' y ')}</strong>. Quien lo tenga podrá usar tus
-            agentes{includeConnection ? ' y entrar al panel' : ''}: guárdalo en un lugar privado y no lo subas a GitHub ni
+            agentes{includesAdminKey ? ' y entrar al panel' : ''}: guárdalo en un lugar privado y no lo subas a GitHub ni
             lo compartas por chat.
           </SecretsWarning>
         )}
@@ -198,8 +206,11 @@ const CHANGE_LABEL: Record<string, string> = {
   api_key: 'clave',
 }
 
-function describeImportError(err: unknown, usingFileKey: boolean): string {
+function describeImportError(err: unknown, usingFileKey: boolean, sessionMode = false): string {
   if (err instanceof ApiError) {
+    if (sessionMode && (err.status === 401 || err.status === 403)) {
+      return err.status === 403 ? 'Tu rol no permite importar agentes: pide al administrador el rol de operador.' : errorMessage(err)
+    }
     if (err.status === 401 || err.status === 403) {
       return usingFileKey
         ? 'La clave de administración guardada en el archivo no es válida para este backend (¿la cambiaste en Railway?). Desactiva "Usar la conexión del archivo", escribe la clave actual en Conexión y vuelve a intentarlo.'
@@ -220,6 +231,8 @@ export function ImportServicesDialog({
   onImported: () => void
 }) {
   const toast = useToast()
+  // Con sesión de usuario se importa siempre en el backend de la sesión (cambiar de URL la cerraría)
+  const sessionMode = Boolean(useAuth().session)
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<ServicesConfigFile | null>(null)
   const [fileName, setFileName] = useState('')
@@ -235,10 +248,11 @@ export function ImportServicesDialog({
   const fileConnection = file?.connection ?? null
   const fileBase = fileConnection?.api_base ? normalizeApiBase(fileConnection.api_base) : null
   const fileKey = fileConnection?.admin_key?.trim() || ''
-  const hasFileConnection = Boolean(fileBase || fileKey)
+  const hasFileConnection = !sessionMode && Boolean(fileBase || fileKey)
 
   /** Conexión con la que se previsualiza e importa (la del archivo o la de este navegador). */
   const connectionFor = (doc: ServicesConfigFile | null, withFile: boolean) => {
+    if (sessionMode) return undefined
     const conn = doc?.connection ?? null
     const base = conn?.api_base ? normalizeApiBase(conn.api_base) : null
     const key = conn?.admin_key?.trim() || ''
@@ -257,7 +271,7 @@ export function ImportServicesDialog({
       )
       setPreview(result)
     } catch (err) {
-      setPreviewError(describeImportError(err, withFile && Boolean(doc.connection?.admin_key)))
+      setPreviewError(describeImportError(err, !sessionMode && withFile && Boolean(doc.connection?.admin_key), sessionMode))
     } finally {
       setPreviewing(false)
     }
@@ -272,7 +286,7 @@ export function ImportServicesDialog({
       const doc = parseServicesFile(await picked.text())
       setFile(doc)
       setFileName(picked.name)
-      const withFile = Boolean(doc.connection?.api_base || doc.connection?.admin_key)
+      const withFile = !sessionMode && Boolean(doc.connection?.api_base || doc.connection?.admin_key)
       setUseConnection(withFile)
       setMode('merge')
       clientLog('INFO', 'ui', `Archivo de agentes cargado: ${picked.name} (${doc.services.length} agentes)`)
@@ -345,7 +359,7 @@ export function ImportServicesDialog({
       onImported()
       close()
     } catch (err) {
-      setPreviewError(describeImportError(err, useConnection && Boolean(fileKey)))
+      setPreviewError(describeImportError(err, !sessionMode && useConnection && Boolean(fileKey), sessionMode))
     } finally {
       setImporting(false)
     }

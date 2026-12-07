@@ -50,6 +50,8 @@ export interface MetaOut {
   public_base_url?: string | null
   cors?: { allow_all: boolean; origins: string[]; origin_regex: string | null }
   admin_auth_enabled: boolean
+  /** Usuarios registrados (correo y contraseña) */
+  user_auth?: { self_registration: boolean; token_ttl_minutes: number }
   origins: ServiceOrigin[]
   webhook_origins: WebhookOrigin[]
   service_types: ServiceType[]
@@ -443,4 +445,77 @@ export interface LogPage {
 
 export interface ClearLogsResult {
   cleared: number
+}
+
+// ---------------------------------------------------------------- usuarios y sesión
+export type UserRole = 'admin' | 'operator' | 'viewer'
+export type UserStatus = 'pending' | 'active' | 'disabled'
+export type UserStatusFilter = UserStatus | 'all'
+
+export interface AppUser {
+  id: string
+  full_name: string
+  email: string
+  role: UserRole
+  status: UserStatus
+  is_approved: boolean
+  is_active: boolean
+  approved_by: string | null
+  approved_at: string | null
+  last_login_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface TokenOut {
+  access_token: string
+  token_type: 'bearer'
+  expires_in: number
+  user: AppUser
+}
+
+export interface RegisterRequest {
+  full_name: string
+  email: string
+  password: string
+}
+
+export interface RegisterOut {
+  status: 'pending_approval'
+  message: string
+}
+
+export interface ChangePasswordRequest {
+  current_password: string
+  new_password: string
+}
+
+export interface UserPage {
+  items: AppUser[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+  /** Solicitudes pendientes (total, sin filtros) */
+  pending: number
+}
+
+export interface UserCreateRequest {
+  full_name: string
+  email: string
+  role: UserRole
+  /** Vacía = el backend genera una contraseña temporal */
+  password?: string
+}
+
+export interface UserWithPassword {
+  user: AppUser
+  temporary_password: string | null
+}
+
+export interface UserListQuery {
+  status?: UserStatusFilter
+  q?: string
+  page?: number
+  page_size?: number
 }

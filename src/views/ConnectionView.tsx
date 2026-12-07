@@ -36,6 +36,7 @@ import {
 import { SERVICE_GUIDES, catalog } from '../lib/catalog'
 import { clientLog } from '../lib/clientLog'
 import { probeApi, type ProbeResult } from '../lib/connection'
+import { ROLE_LABELS, accessOf, canEdit, sessionTokenFor, useAuth } from '../lib/session'
 import { fmtNumber, fmtRelative } from '../lib/format'
 import { detectService, validateDraft } from '../lib/serviceDetect'
 import { SERVICE_TYPES, type ServiceTestResult, type ServiceType } from '../types/api'
@@ -133,6 +134,8 @@ function BackendConnection() {
   const config = useApiConfig()
   const activeBase = config.base
   const [baseInput, setBaseInput] = useState(activeBase)
+  const auth = useAuth()
+  const session = auth.session
   const [keyInput, setKeyInput] = useState(config.adminKey)
   const [showKey, setShowKey] = useState(false)
   const [probing, setProbing] = useState(false)
@@ -147,7 +150,11 @@ function BackendConnection() {
   const runProbe = async (base = baseInput) => {
     setProbing(true)
     try {
-      const probe = await probeApi(base, keyInput)
+      const target = normalizeApiBase(base)
+      const probe = await probeApi(
+        base,
+        session ? { token: target !== null ? sessionTokenFor(target) : null } : { adminKey: keyInput },
+      )
       setResult(probe)
       return probe
     } finally {
@@ -219,7 +226,9 @@ function BackendConnection() {
             hint={
               invalid
                 ? 'URL no válida: usa http:// o https://'
-                : normalized === ''
+                : session && normalized !== activeBase
+                  ? 'Al cambiar de servidor se cerrará tu sesión: tendrás que iniciar sesión en el nuevo backend.'
+                  : normalized === ''
                   ? `Vacío = mismo origen (${window.location.origin}) a través del proxy de Vite`
                   : `Se usará ${normalized}/api/…`
             }
@@ -239,32 +248,42 @@ function BackendConnection() {
               <IconButton icon={ClipboardPaste} label="Pegar desde el portapapeles" onClick={() => void pasteFromClipboard()} />
             </div>
           </Field>
-          <Field
-            label="Clave de administración (X-Admin-Key)"
-            htmlFor="api-admin-key"
-            hint="Solo si el backend define ADMIN_API_KEY. Se guarda en este navegador."
-          >
-            <div className="relative">
-              <Input
-                id="api-admin-key"
-                type={showKey ? 'text' : 'password'}
-                value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="Opcional"
-                className="pr-10"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((v) => !v)}
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-mist-400 hover:text-mist-100"
-                aria-label={showKey ? 'Ocultar clave' : 'Mostrar clave'}
-              >
-                {showKey ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-              </button>
-            </div>
-          </Field>
+          {session ? (
+            <Field label="Sesión" hint="Las peticiones de este navegador usan tu sesión: no hace falta la clave de administración.">
+              <div className="flex h-9 items-center gap-2 rounded-lg bg-ink-950/60 px-3 text-[13.5px] ring-1 ring-inset ring-ink-600">
+                <span className="size-2 rounded-full bg-ok-400" aria-hidden />
+                <span className="min-w-0 truncate text-mist-100">{session.user.email}</span>
+                <span className="ml-auto text-[12.5px] text-mist-400">{ROLE_LABELS[session.user.role]}</span>
+              </div>
+            </Field>
+          ) : (
+            <Field
+              label="Clave de administración (X-Admin-Key)"
+              htmlFor="api-admin-key"
+              hint="Solo si el backend define ADMIN_API_KEY. Se guarda en este navegador."
+            >
+              <div className="relative">
+                <Input
+                  id="api-admin-key"
+                  type={showKey ? 'text' : 'password'}
+                  value={keyInput}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Opcional"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((v) => !v)}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-mist-400 hover:text-mist-100"
+                  aria-label={showKey ? 'Ocultar clave' : 'Mostrar clave'}
+                >
+                  {showKey ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+                </button>
+              </div>
+            </Field>
+          )}
         </div>
 
         {history.length > 0 && (
@@ -572,6 +591,7 @@ function QuickService() {
 }
 
 export default function ConnectionView() {
+  const editor = canEdit(accessOf(useAuth()))
   return (
     <div className="space-y-6">
       <ViewHeader
@@ -579,7 +599,7 @@ export default function ConnectionView() {
         description="Elige a qué backend se conecta este panel y prueba URLs o claves de servicios antes de añadirlas a la rotación."
       />
       <BackendConnection />
-      <QuickService />
+      {editor && <QuickService />}
     </div>
   )
 }

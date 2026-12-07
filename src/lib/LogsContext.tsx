@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { BackendLogEntry } from '../types/api'
-import { api, errorMessage, logStreamUrl, subscribeApiConfig } from './api'
+import { api, errorMessage, streamLogs, subscribeApiConfig } from './api'
 import { clearClientLogs, clientLog, getClientLogs, subscribeClientLogs, type ClientLogEntry } from './clientLog'
 
 export type StreamState = 'connecting' | 'live' | 'polling' | 'offline'
@@ -33,7 +33,8 @@ interface LogsState {
 
 const LogsContext = createContext<LogsState | null>(null)
 
-export function LogsProvider({ children }: { children: ReactNode }) {
+/** `enabled = false`: la cuenta no tiene acceso a la terminal (rol lector); no se conecta. */
+export function LogsProvider({ children, enabled = true }: { children: ReactNode; enabled?: boolean }) {
   const client = useSyncExternalStore(subscribeClientLogs, getClientLogs, getClientLogs)
   const [backend, setBackend] = useState<BackendLogEntry[]>([])
   const [stream, setStream] = useState<StreamState>('connecting')
@@ -74,11 +75,14 @@ export function LogsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
-    let source: EventSource | null = null
+    let controller: AbortController | null = null
     let polling = false
     let pollTimer: ReturnType<typeof setTimeout> | null = null
     let retryTimer: ReturnType<typeof setTimeout> | null = null
+    let reopenTimer: ReturnType<typeof setTimeout> | null = null
+    let failures = 0
 
     const stopPolling = () => {
       polling = false
@@ -110,6 +114,7 @@ export function LogsProvider({ children }: { children: ReactNode }) {
       if (!retryTimer) {
         retryTimer = setTimeout(() => {
           retryTimer = null
+          failures = 0
           connect()
         }, SSE_RETRY_MS)
       }
@@ -117,50 +122,54 @@ export function LogsProvider({ children }: { children: ReactNode }) {
 
     const connect = () => {
       if (cancelled) return
-      if (typeof EventSource === 'undefined') {
+      if (typeof ReadableStream === 'undefined' || typeof TextDecoder === 'undefined') {
         fallbackToPolling()
         return
       }
-      source?.close()
-      let failures = 0
-      const es = new EventSource(logStreamUrl(lastId.current))
-      source = es
-      es.addEventListener('open', () => {
-        failures = 0
-        stopPolling()
-        changeStream('live')
-      })
-      es.addEventListener('log', (event) => {
-        try {
-          enqueue([JSON.parse((event as MessageEvent<string>).data) as BackendLogEntry])
-        } catch {
-          /* evento malformado */
-        }
-      })
-      es.addEventListener('clear', () => {
-        pending.current = []
-        setBackend([])
-      })
-      es.addEventListener('error', () => {
-        failures += 1
-        // EventSource reconecta solo (p. ej. al reiniciar el backend); si no lo logra, se usa polling
-        if (es.readyState === EventSource.CLOSED || failures >= 2) {
-          es.close()
-          if (source === es) source = null
+      controller?.abort()
+      const current = new AbortController()
+      controller = current
+      // Stream SSE con las credenciales en cabeceras (no en la URL)
+      streamLogs(
+        lastId.current,
+        {
+          onOpen: () => {
+            failures = 0
+            stopPolling()
+            changeStream('live')
+          },
+          onLog: (entry) => enqueue([entry]),
+          onClear: () => {
+            pending.current = []
+            setBackend([])
+          },
+        },
+        current.signal,
+      )
+        .then(() => {
+          // El servidor cierra el stream cada cierto tiempo: se reabre desde el último id
+          if (cancelled || current.signal.aborted) return
+          reopenTimer = setTimeout(connect, 500)
+        })
+        .catch(() => {
+          if (cancelled || current.signal.aborted) return
+          failures += 1
           if (streamRef.current === 'live') changeStream('connecting')
-          fallbackToPolling()
-        }
-      })
+          // Un corte puntual (p. ej. reinicio del backend) se reintenta; si se repite, se usa polling
+          if (failures >= 2) fallbackToPolling()
+          else reopenTimer = setTimeout(connect, 3000)
+        })
     }
 
     connect()
     return () => {
       cancelled = true
-      source?.close()
+      controller?.abort()
       stopPolling()
       if (retryTimer) clearTimeout(retryTimer)
+      if (reopenTimer) clearTimeout(reopenTimer)
     }
-  }, [enqueue, changeStream, generation])
+  }, [enqueue, changeStream, generation, enabled])
 
   const reconnect = useCallback(() => {
     changeStream('connecting')
@@ -168,7 +177,7 @@ export function LogsProvider({ children }: { children: ReactNode }) {
   }, [changeStream])
 
   // Nueva URL de API: los logs anteriores son de otro servidor; se vacía y se reconecta.
-  // Nueva clave admin: solo se reconecta (el stream SSE la lleva en la URL).
+  // Nueva clave admin o nueva sesión: solo se reconecta con las nuevas credenciales.
   useEffect(
     () =>
       subscribeApiConfig((change) => {

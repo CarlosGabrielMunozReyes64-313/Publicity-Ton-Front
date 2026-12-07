@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { IconButton } from './Button'
 import { cn } from './cn'
 
@@ -15,6 +15,7 @@ interface ModalProps {
 
 export function Modal({ open, onClose, title, description, children, footer, width = 'md' }: ModalProps) {
   const panel = useRef<HTMLDivElement>(null)
+  const titleId = useId()
 
   useEffect(() => {
     if (!open) return
@@ -41,6 +42,7 @@ export function Modal({ open, onClose, title, description, children, footer, wid
         ref={panel}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
         className={cn(
           'relative flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-ink-850 ring-1 ring-ink-600 sm:rounded-2xl',
           width === 'lg' ? 'sm:max-w-3xl' : 'sm:max-w-lg',
@@ -48,7 +50,9 @@ export function Modal({ open, onClose, title, description, children, footer, wid
       >
         <div className="flex items-start justify-between gap-4 border-b border-ink-700 px-5 py-4">
           <div>
-            <h2 className="text-[16px] font-semibold text-mist-100">{title}</h2>
+            <h2 id={titleId} className="text-[16px] font-semibold text-mist-100">
+              {title}
+            </h2>
             {description && <p className="mt-0.5 text-[13px] text-mist-400">{description}</p>}
           </div>
           <IconButton icon={X} label="Cerrar" onClick={onClose} data-close />

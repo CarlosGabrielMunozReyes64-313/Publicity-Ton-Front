@@ -45,11 +45,19 @@ function isCrossOrigin(base: string): boolean {
   }
 }
 
+/** Credenciales para la prueba: clave de administración escrita o token de la sesión actual. */
+export interface ProbeAuth {
+  adminKey?: string
+  token?: string | null
+}
+
 /**
- * Comprueba de verdad una URL base del backend: alcance, CORS, /api/meta, autenticación de
- * administración y stream SSE de la terminal. No cambia la configuración activa.
+ * Comprueba de verdad una URL base del backend: alcance, CORS, /api/meta, autenticación y
+ * stream SSE de la terminal. No cambia la configuración activa.
  */
-export async function probeApi(baseInput: string, adminKey: string): Promise<ProbeResult> {
+export async function probeApi(baseInput: string, auth: ProbeAuth = {}): Promise<ProbeResult> {
+  const adminKey = (auth.adminKey ?? '').trim()
+  const token = adminKey ? null : (auth.token ?? null)
   const started = performance.now()
   const steps: ProbeStep[] = []
   const base = normalizeApiBase(baseInput)
@@ -86,8 +94,12 @@ export async function probeApi(baseInput: string, adminKey: string): Promise<Pro
   }
 
   const cross = isCrossOrigin(base)
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  if (adminKey.trim()) headers['X-Admin-Key'] = adminKey.trim()
+  const credentials: Record<string, string> = adminKey
+    ? { 'X-Admin-Key': adminKey }
+    : token
+      ? { Authorization: `Bearer ${token}` }
+      : {}
+  const headers: Record<string, string> = { Accept: 'application/json', ...credentials }
 
   // 1) Alcance
   if (window.location.protocol === 'https:' && base.startsWith('http:')) {
@@ -161,18 +173,20 @@ export async function probeApi(baseInput: string, adminKey: string): Promise<Pro
     record({ id: 'meta', label: 'Configuración', ok: false, detail: 'GET /api/meta no devolvió JSON válido' })
   }
 
-  // 4) Autenticación de administración (endpoint protegido)
+  // 4) Autenticación (endpoint protegido)
   try {
     const { response, ms } = await timedFetch(`${base}/api/services`, { headers })
-    if (response.status === 401) {
+    if (response.status === 401 || response.status === 403) {
       record({
         id: 'auth',
         label: 'Autenticación',
         ok: false,
         ms,
-        detail: adminKey.trim()
+        detail: adminKey
           ? 'La clave de administración (X-Admin-Key) es incorrecta'
-          : 'El backend exige X-Admin-Key: escríbela en el campo de clave',
+          : token
+            ? 'Tu sesión no es válida en este servidor: inicia sesión en él'
+            : 'El backend exige iniciar sesión (o la clave de administración)',
       })
     } else if (response.ok) {
       const services = (await response.json()) as unknown[]
@@ -190,13 +204,19 @@ export async function probeApi(baseInput: string, adminKey: string): Promise<Pro
     record({ id: 'auth', label: 'Autenticación', ok: false, detail: 'No se pudo consultar /api/services' })
   }
 
-  // 5) Stream SSE de la terminal
+  // 5) Stream SSE de la terminal (credenciales en cabeceras, nunca en la URL)
   try {
-    const query = new URLSearchParams({ backlog: '0' })
-    if (adminKey.trim()) query.set('admin_key', adminKey.trim())
-    const { response, ms, controller } = await timedFetch(`${base}/api/logs/stream?${query}`, {}, 5000)
+    const { response, ms, controller } = await timedFetch(
+      `${base}/api/logs/stream?backlog=0`,
+      { headers: { Accept: 'text/event-stream', ...credentials } },
+      5000,
+    )
     const type = response.headers.get('content-type') ?? ''
     controller.abort()
+    if (response.status === 403) {
+      record({ id: 'stream', label: 'Tiempo real', ok: null, ms, detail: 'La terminal es solo para administradores y operadores' })
+      return finish(meta?.version ?? health?.version, meta?.admin_auth_enabled)
+    }
     record({
       id: 'stream',
       label: 'Tiempo real',

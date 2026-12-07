@@ -25,6 +25,7 @@ import { useApp } from '../lib/AppContext'
 import { api, errorMessage } from '../lib/api'
 import { clientLog } from '../lib/clientLog'
 import { SERVICE_GUIDES, catalog } from '../lib/catalog'
+import { accessOf, canEdit, useAuth } from '../lib/session'
 import { fmtNumber, fmtRelative, fmtTime } from '../lib/format'
 import {
   SERVICE_TYPES,
@@ -410,6 +411,8 @@ function TestResultPanel({ result, onClose }: { result: ServiceTestResult; onClo
 export default function ServicesView({ active }: { active: boolean }) {
   const toast = useToast()
   const { services, servicesError, refreshServices, bumpData } = useApp()
+  // Lectores: ven los mismos agentes que todos, sin poder cambiarlos
+  const editor = canEdit(accessOf(useAuth()))
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<AgentService | null>(null)
   const [toDelete, setToDelete] = useState<AgentService | null>(null)
@@ -511,6 +514,7 @@ export default function ServicesView({ active }: { active: boolean }) {
         title="Servicios y turnos"
         description="Cada servicio recibe lotes de 10 URLs en su turno. Con un 429, un 401/403 o fallos seguidos se marca como agotado y su lote pasa al siguiente."
         actions={
+          editor ? (
           <>
             <Button icon={RotateCcw} loading={resettingAll} onClick={() => void resetAll()} disabled={!services.length}>
               Reiniciar cuotas
@@ -530,8 +534,21 @@ export default function ServicesView({ active }: { active: boolean }) {
               Nuevo servicio
             </Button>
           </>
+          ) : (
+            <span className="inline-flex items-center gap-2 rounded-lg bg-ink-800 px-3 py-1.5 text-[13px] text-mist-300 ring-1 ring-ink-700">
+              <Eye className="size-4 text-mist-400" aria-hidden />
+              Solo lectura
+            </span>
+          )
         }
       />
+
+      {!editor && (
+        <p className="-mt-2 text-[13px] text-mist-400">
+          Tu cuenta puede ver los agentes y su estado. Para crearlos o cambiarlos, pide al administrador el rol de
+          operador.
+        </p>
+      )}
 
       {services.length > 0 && (
         <div className="flex flex-wrap gap-2 text-[13px]">
@@ -546,23 +563,31 @@ export default function ServicesView({ active }: { active: boolean }) {
 
       <Panel bodyClassName="p-0">
         {servicesError ? (
-          <EmptyState icon={<Server className="size-7" />} title="No se pudieron cargar los servicios" action={importButton}>
+          <EmptyState
+            icon={<Server className="size-7" />}
+            title="No se pudieron cargar los servicios"
+            action={editor ? importButton : undefined}
+          >
             {servicesError}
-            <span className="mt-1 block">
-              ¿Es un navegador nuevo? Importa el archivo de agentes que exportaste y el panel quedará conectado.
-            </span>
+            {editor && (
+              <span className="mt-1 block">
+                ¿Faltan agentes en este backend? Importa el archivo de agentes que exportaste.
+              </span>
+            )}
           </EmptyState>
         ) : services.length === 0 ? (
           <EmptyState
             icon={<Server className="size-7" />}
             title="Todavía no hay servicios"
             action={
+              editor && (
               <div className="flex flex-wrap justify-center gap-2">
                 <Button variant="primary" icon={Plus} onClick={() => setFormOpen(true)}>
                   Añadir el primer servicio
                 </Button>
                 {importButton}
               </div>
+              )
             }
           >
             Añade claves de Gemini, flujos de n8n, Make, Zapier, apps de Dify, workflows de Coze, bots de Botpress o
@@ -580,9 +605,11 @@ export default function ServicesView({ active }: { active: boolean }) {
                   <th className="py-3 pr-3 text-right font-medium">Peticiones hoy</th>
                   <th className="py-3 pr-3 font-medium">Estado</th>
                   <th className="py-3 pr-3 font-medium">Activo</th>
-                  <th className="py-3 pr-4">
-                    <span className="sr-only">Acciones</span>
-                  </th>
+                  {editor && (
+                    <th className="py-3 pr-4">
+                      <span className="sr-only">Acciones</span>
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -635,11 +662,12 @@ export default function ServicesView({ active }: { active: boolean }) {
                           <Toggle
                             size="sm"
                             checked={svc.is_active}
-                            disabled={busy[`toggle-${svc.id}`]}
+                            disabled={!editor || busy[`toggle-${svc.id}`]}
                             onChange={(v) => void toggle(svc, v)}
                             ariaLabel={`${svc.is_active ? 'Desactivar' : 'Activar'} ${svc.name}`}
                           />
                         </td>
+                        {editor && (
                         <td className="py-3 pr-4">
                           <div className="flex justify-end gap-0.5">
                             <IconButton
@@ -666,11 +694,12 @@ export default function ServicesView({ active }: { active: boolean }) {
                             <IconButton icon={Trash} label="Eliminar" tone="danger" onClick={() => setToDelete(svc)} />
                           </div>
                         </td>
+                        )}
                       </tr>
                       {(result || (svc.status === 'exhausted' && svc.last_error)) && (
                         <tr>
                           <td />
-                          <td colSpan={7} className="pr-4 pb-3">
+                          <td colSpan={editor ? 7 : 6} className="pr-4 pb-3">
                             {result ? (
                               <TestResultPanel
                                 result={result}

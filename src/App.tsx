@@ -7,11 +7,14 @@ import {
   RefreshCw,
   Server,
   SquareTerminal,
+  UsersRound,
   Webhook,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { AccountMenu } from './components/AccountMenu'
 import { AppLogo } from './components/AppLogo'
+import { LoginScreen } from './components/LoginScreen'
 import { LogoSettings } from './components/LogoSettings'
 import { Button, IconButton } from './components/ui/Button'
 import { Field, Input } from './components/ui/Field'
@@ -19,20 +22,23 @@ import { Modal } from './components/ui/Modal'
 import { ProgressBar } from './components/ui/Panel'
 import { ToastProvider, useToast } from './components/ui/Toast'
 import { cn } from './components/ui/cn'
+import { usePolling } from './hooks/usePolling'
 import { AppProvider, useApp } from './lib/AppContext'
 import { LogsProvider, useLogs } from './lib/LogsContext'
-import { describeApiBase, getAdminKey, setAdminKey, useApiConfig } from './lib/api'
+import { api, describeApiBase, getAdminKey, setAdminKey, useApiConfig } from './lib/api'
 import { catalog } from './lib/catalog'
 import { clientLog } from './lib/clientLog'
 import { fmtNumber } from './lib/format'
 import ConnectionView from './views/ConnectionView'
 import ContactsView from './views/ContactsView'
 import ScrapeView from './views/ScrapeView'
+import { type Access, accessOf, canEdit, updateSessionUser, useAuth } from './lib/session'
 import ServicesView from './views/ServicesView'
 import TerminalView from './views/TerminalView'
+import UsersView from './views/UsersView'
 import WebhookView from './views/WebhookView'
 
-type ViewId = 'contactos' | 'scraping' | 'servicios' | 'webhook' | 'terminal' | 'conexion'
+type ViewId = 'contactos' | 'scraping' | 'servicios' | 'webhook' | 'terminal' | 'conexion' | 'usuarios'
 
 const NAV: Array<{ id: ViewId; label: string; hint: string; icon: LucideIcon }> = [
   { id: 'contactos', label: 'Base de datos', hint: 'Contactos y métricas', icon: Database },
@@ -41,11 +47,20 @@ const NAV: Array<{ id: ViewId; label: string; hint: string; icon: LucideIcon }> 
   { id: 'webhook', label: 'Webhook', hint: 'Agentes externos', icon: Webhook },
   { id: 'terminal', label: 'Terminal', hint: 'Logs en vivo', icon: SquareTerminal },
   { id: 'conexion', label: 'Conexión', hint: 'URL de la API y claves', icon: PlugZap },
+  { id: 'usuarios', label: 'Usuarios', hint: 'Accesos y roles', icon: UsersRound },
 ]
 
-function readHash(): ViewId {
+/** Secciones de cada tipo de acceso. Lector: solo ve los servicios (agentes IA). */
+function allowedViews(access: Access): ViewId[] {
+  if (access === 'viewer') return ['servicios', 'conexion']
+  if (access === 'operator') return ['contactos', 'scraping', 'servicios', 'webhook', 'terminal', 'conexion']
+  return NAV.map((n) => n.id)
+}
+
+function readHash(allowed: ViewId[]): ViewId {
   const value = window.location.hash.replace('#', '') as ViewId
-  return NAV.some((n) => n.id === value) ? value : 'contactos'
+  if (allowed.includes(value)) return value
+  return allowed.includes('contactos') ? 'contactos' : 'servicios'
 }
 
 function JobBadge({ onOpen }: { onOpen: () => void }) {
@@ -78,6 +93,8 @@ function BackendStatus({ onAdminKey, onConnection }: { onAdminKey: () => void; o
   const { health, backendError, meta, refreshBackend } = useApp()
   const online = Boolean(health) && !backendError
   const { base, adminKey } = useApiConfig()
+  // Con sesión de usuario la clave no hace falta: el botón solo aparece en modo clave
+  const keyMode = accessOf(useAuth()) === 'key'
   const needsKey = meta?.admin_auth_enabled && !adminKey
   return (
     <div className="space-y-2">
@@ -97,7 +114,7 @@ function BackendStatus({ onAdminKey, onConnection }: { onAdminKey: () => void; o
         </button>
         <IconButton icon={RefreshCw} label="Reintentar conexión" onClick={() => void refreshBackend()} />
       </div>
-      {meta?.admin_auth_enabled && (
+      {meta?.admin_auth_enabled && keyMode && (
         <button
           type="button"
           onClick={onAdminKey}
@@ -209,24 +226,47 @@ function TopBar({ view, onNavigate, onLogo }: { view: ViewId; onNavigate: (id: V
           {online ? 'Conectado' : 'Sin conexión'}
         </button>
         <IconButton icon={ImageUp} label="Logo de la página" onClick={onLogo} />
+        <span className="mx-1 hidden h-6 w-px bg-ink-700 sm:block" aria-hidden />
+        <AccountMenu />
       </div>
     </header>
   )
 }
 
-function Shell() {
-  const [view, setView] = useState<ViewId>(readHash)
+function Shell({ access }: { access: Access }) {
+  const allowed = allowedViews(access)
+  const nav = NAV.filter((n) => allowed.includes(n.id))
+  const [view, setView] = useState<ViewId>(() => readHash(allowed))
   const [adminOpen, setAdminOpen] = useState(false)
   const [logoOpen, setLogoOpen] = useState(false)
+  const [pendingUsers, setPendingUsers] = useState(0)
   const { scrape, services, health, backendError } = useApp()
   const { unreadErrors } = useLogs()
   const online = Boolean(health) && !backendError
+  const isAdmin = access === 'admin'
+  const allowedKey = allowed.join(',')
 
   useEffect(() => {
-    const onHash = () => setView(readHash())
+    const views = allowedKey.split(',') as ViewId[]
+    const onHash = () => setView(readHash(views))
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [])
+  }, [allowedKey])
+
+  // Solicitudes de acceso pendientes (indicador en «Usuarios», solo para administradores)
+  const refreshPending = useCallback(async () => {
+    if (!isAdmin) return
+    try {
+      setPendingUsers(await api.users.pendingCount())
+    } catch {
+      /* el indicador es informativo */
+    }
+  }, [isAdmin])
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- consulta inicial de solicitudes pendientes
+    void refreshPending()
+  }, [refreshPending])
+  usePolling(refreshPending, 30000, isAdmin)
 
   const go = (id: ViewId) => {
     if (window.location.hash !== `#${id}`) window.history.replaceState(null, '', `#${id}`)
@@ -246,6 +286,8 @@ function Shell() {
     if (id === 'conexion' && !online) return { text: 'revisar', tone: 'bg-bad-400/12 text-bad-400' }
     if (id === 'terminal' && unreadErrors && view !== 'terminal')
       return { text: `${unreadErrors} error${unreadErrors === 1 ? '' : 'es'}`, tone: 'bg-bad-400/12 text-bad-400' }
+    if (id === 'usuarios' && pendingUsers)
+      return { text: `${pendingUsers} pendiente${pendingUsers === 1 ? '' : 's'}`, tone: 'bg-signal-400/15 text-signal-300' }
     return null
   }
 
@@ -257,7 +299,7 @@ function Shell() {
         {/* Navegación lateral (escritorio) */}
         <aside className="sticky top-16 hidden h-[calc(100dvh-4rem)] flex-col border-r border-ink-700/70 bg-ink-950/60 px-3 py-4 lg:flex">
           <nav className="flex flex-col gap-1" aria-label="Secciones">
-            {NAV.map((item) => {
+            {nav.map((item) => {
               const Icon = item.icon
               const active = view === item.id
               const badge = badgeFor(item.id)
@@ -305,7 +347,7 @@ function Shell() {
           className="sticky top-16 z-30 flex gap-1 overflow-x-auto border-b border-ink-700/70 bg-ink-900/95 px-3 py-2 backdrop-blur lg:hidden"
           aria-label="Secciones"
         >
-          {NAV.map((item) => {
+          {nav.map((item) => {
             const Icon = item.icon
             const active = view === item.id
             const badge = badgeFor(item.id)
@@ -323,6 +365,7 @@ function Shell() {
                 <Icon className={cn('size-4', active && 'text-signal-400')} aria-hidden />
                 {item.label}
                 {badge && (item.id === 'terminal' || item.id === 'conexion') && <span className="size-1.5 rounded-full bg-bad-400" aria-hidden />}
+                {badge && item.id === 'usuarios' && <span className="size-1.5 rounded-full bg-signal-400" aria-hidden />}
               </button>
             )
           })}
@@ -330,22 +373,35 @@ function Shell() {
 
         <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-9 lg:py-8">
           <div className="mx-auto max-w-[1360px]">
-            <div hidden={view !== 'contactos'}>
-              <ContactsView active={view === 'contactos'} />
-            </div>
-            <div hidden={view !== 'scraping'}>
-              <ScrapeView active={view === 'scraping'} onOpenServices={() => go('servicios')} />
-            </div>
+            {allowed.includes('contactos') && (
+              <div hidden={view !== 'contactos'}>
+                <ContactsView active={view === 'contactos'} />
+              </div>
+            )}
+            {allowed.includes('scraping') && (
+              <div hidden={view !== 'scraping'}>
+                <ScrapeView active={view === 'scraping'} onOpenServices={() => go('servicios')} />
+              </div>
+            )}
             <div hidden={view !== 'servicios'}>
               <ServicesView active={view === 'servicios'} />
             </div>
-            <div hidden={view !== 'webhook'}>
-              <WebhookView active={view === 'webhook'} />
-            </div>
-            <div hidden={view !== 'terminal'}>
-              <TerminalView active={view === 'terminal'} />
-            </div>
+            {allowed.includes('webhook') && (
+              <div hidden={view !== 'webhook'}>
+                <WebhookView active={view === 'webhook'} />
+              </div>
+            )}
+            {allowed.includes('terminal') && (
+              <div hidden={view !== 'terminal'}>
+                <TerminalView active={view === 'terminal'} />
+              </div>
+            )}
             <div hidden={view !== 'conexion'}>{view === 'conexion' && <ConnectionView />}</div>
+            {allowed.includes('usuarios') && (
+              <div hidden={view !== 'usuarios'}>
+                <UsersView active={view === 'usuarios'} onPendingChange={setPendingUsers} />
+              </div>
+            )}
             <div className="mt-10 lg:hidden">
               <BackendStatus onAdminKey={() => setAdminOpen(true)} onConnection={() => go('conexion')} />
             </div>
@@ -358,14 +414,40 @@ function Shell() {
   )
 }
 
+/** Sin sesión: pantalla de inicio. Con sesión: el panel según el rol del usuario. */
+function AuthGate() {
+  const auth = useAuth()
+  const access = accessOf(auth)
+  const sessionKey = auth.session ? `${auth.session.user.id}:${auth.session.user.role}` : auth.keyMode ? 'key' : ''
+
+  // Al abrir el panel con una sesión guardada se comprueba que siga vigente y se refrescan los datos del usuario
+  const userId = auth.session?.user.id
+  useEffect(() => {
+    if (!userId) return
+    api.auth
+      .me()
+      .then(updateSessionUser)
+      .catch(() => {
+        /* si caducó, la petición ya cerró la sesión */
+      })
+  }, [userId])
+
+  if (!access) return <LoginScreen />
+  const editor = canEdit(access)
+  // La clave fuerza un panel nuevo al cambiar de usuario o de rol: no se mezclan datos entre cuentas
+  return (
+    <AppProvider key={sessionKey} canUsePanel={editor}>
+      <LogsProvider enabled={editor}>
+        <Shell access={access} />
+      </LogsProvider>
+    </AppProvider>
+  )
+}
+
 export default function App() {
   return (
     <ToastProvider>
-      <AppProvider>
-        <LogsProvider>
-          <Shell />
-        </LogsProvider>
-      </AppProvider>
+      <AuthGate />
     </ToastProvider>
   )
 }

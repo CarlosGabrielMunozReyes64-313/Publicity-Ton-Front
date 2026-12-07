@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import { clientLog } from './clientLog'
+import { clearSession, getSession, isKeyMode, sessionTokenFor } from './session'
 import type {
   AgentService,
+  AppUser,
+  BackendLogEntry,
+  ChangePasswordRequest,
   ClearLogsResult,
   ContactPage,
   ContactQuery,
@@ -10,6 +14,8 @@ import type {
   IngestResponse,
   LogPage,
   MetaOut,
+  RegisterOut,
+  RegisterRequest,
   RotateKeyResult,
   ScrapeStartRequest,
   ScrapeStartResponse,
@@ -22,6 +28,12 @@ import type {
   ServiceTestResult,
   ServiceUpdate,
   StatsOut,
+  TokenOut,
+  UserCreateRequest,
+  UserListQuery,
+  UserPage,
+  UserRole,
+  UserWithPassword,
   WebhookInfo,
 } from '../types/api'
 
@@ -160,6 +172,11 @@ export function setApiBase(value: string | null): string {
   }
   if (apiBase !== previous) {
     clientLog('INFO', 'network', `URL de la API cambiada: ${describeApiBase(previous)} → ${describeApiBase(apiBase)}`)
+    // El token lo emitió otro backend: hay que iniciar sesión en el nuevo
+    const session = getSession()
+    if (session && session.base !== apiBase) {
+      clearSession('Cambiaste el servidor: inicia sesión con tu cuenta de ese backend.')
+    }
   }
   notifyConfig('base')
   return apiBase
@@ -184,17 +201,23 @@ export function apiUrl(path: string, base: string = apiBase): string {
 export class ApiError extends Error {
   status: number
   details: string[]
+  /** Código estable del backend (`detail.code`), p. ej. INVALID_CREDENTIALS o PENDING_APPROVAL */
+  code: string | null
 
-  constructor(status: number, message: string, details: string[] = []) {
+  constructor(status: number, message: string, details: string[] = [], code: string | null = null) {
     super(message)
     this.status = status
     this.details = details
+    this.code = code
   }
 }
 
 function describeDetail(detail: unknown): string[] {
   if (!detail) return []
   if (typeof detail === 'string') return [detail]
+  if (!Array.isArray(detail) && typeof detail === 'object' && 'message' in detail) {
+    return [String((detail as { message: unknown }).message)]
+  }
   if (Array.isArray(detail)) {
     return detail.map((item) => {
       if (typeof item === 'string') return item
@@ -226,10 +249,32 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
   raw?: boolean
   /** Conexión puntual distinta de la guardada (vista previa de un archivo importado). */
   connection?: { base: string; adminKey: string }
+  /** Sin credenciales (login, registro, alta del primer admin) */
+  anonymous?: boolean
+}
+
+/**
+ * Credenciales de una petición al backend `base`:
+ * sesión de usuario (Bearer) o, en modo clave de administración, X-Admin-Key.
+ */
+export function authHeaders(base: string = apiBase): Record<string, string> {
+  const token = sessionTokenFor(base)
+  if (token) return { Authorization: `Bearer ${token}` }
+  if (isKeyMode() && adminKey) return { 'X-Admin-Key': adminKey }
+  return {}
+}
+
+// Respuestas que significan que la sesión guardada ya no vale
+const SESSION_ENDED: Record<string, string> = {
+  INVALID_TOKEN: 'Tu sesión expiró. Inicia sesión de nuevo.',
+  SESSION_REVOKED: 'Tu sesión se cerró (cambio de contraseña o de rol). Inicia sesión de nuevo.',
+  NOT_AUTHENTICATED: 'Tu sesión expiró. Inicia sesión de nuevo.',
+  ACCOUNT_DISABLED: 'Tu acceso fue suspendido por un administrador.',
+  PENDING_APPROVAL: 'Tu cuenta está pendiente de aprobación por un administrador.',
 }
 
 // Consultas periódicas del panel: no se registran en la terminal salvo que fallen por HTTP
-const QUIET_GET = [/^\/api\/logs/, /^\/api\/scrape\/status/, /^\/api\/health/, /^\/api\/meta/, /^\/api\/stats/, /^\/api\/contacts(\?|$)/, /^\/api\/services$/]
+const QUIET_GET = [/^\/api\/logs/, /^\/api\/scrape\/status/, /^\/api\/health/, /^\/api\/meta/, /^\/api\/stats/, /^\/api\/contacts(\?|$)/, /^\/api\/services$/, /^\/api\/auth\/me$/, /^\/api\/users\?status=pending&page_size=1$/]
 
 function isQuiet(method: string, path: string): boolean {
   return method === 'GET' && QUIET_GET.some((re) => re.test(path))
@@ -251,18 +296,23 @@ function shortPath(path: string): string {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, headers = {}, raw, connection, ...init } = options
+  const { body, headers = {}, raw, connection, anonymous, ...init } = options
   const method = (init.method ?? 'GET').toUpperCase()
   const quiet = isQuiet(method, path)
-  const finalHeaders: Record<string, string> = { Accept: 'application/json', ...headers }
+  const base = connection ? connection.base : apiBase
+  const credentials = anonymous
+    ? {}
+    : connection?.adminKey
+      ? { 'X-Admin-Key': connection.adminKey }
+      : authHeaders(base)
+  const finalHeaders: Record<string, string> = { Accept: 'application/json', ...credentials, ...headers }
   if (body !== undefined) finalHeaders['Content-Type'] = 'application/json'
-  const key = connection ? connection.adminKey : adminKey
-  if (key && !finalHeaders['X-Admin-Key']) finalHeaders['X-Admin-Key'] = key
+  const usedSession = Boolean(finalHeaders.Authorization)
 
   const started = performance.now()
   let response: Response
   try {
-    response = await fetch(apiUrl(path, connection ? connection.base : apiBase), {
+    response = await fetch(apiUrl(path, base), {
       ...init,
       headers: finalHeaders,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -276,13 +326,23 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   if (!response.ok) {
     let details: string[] = []
+    let code: string | null = null
     try {
       const data = await response.json()
-      details = describeDetail(data?.detail ?? data)
+      const detail = data?.detail ?? data
+      if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.code === 'string') {
+        code = detail.code
+      }
+      details = describeDetail(detail)
     } catch {
       details = [response.statusText]
     }
     const message = details[0] ?? `Error HTTP ${response.status}`
+    // La sesión guardada dejó de valer (caducó, se revocó o la cuenta fue suspendida)
+    if (usedSession && code && code in SESSION_ENDED && (response.status === 401 || response.status === 403)) {
+      clientLog('WARN', 'app', `Sesión cerrada: ${SESSION_ENDED[code]}`)
+      clearSession(SESSION_ENDED[code])
+    }
     if (shouldLogFailure(method, path, response.status)) {
       clientLog(
         response.status >= 500 ? 'ERROR' : 'WARN',
@@ -290,7 +350,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         `${method} ${shortPath(path)} → ${response.status} (${elapsed} ms): ${details.join('; ')}`,
       )
     }
-    throw new ApiError(response.status, message, details)
+    throw new ApiError(response.status, message, details, code)
   }
 
   if (!quiet) clientLog(method === 'GET' ? 'DEBUG' : 'INFO', 'api', `${method} ${shortPath(path)} → ${response.status} (${elapsed} ms)`)
@@ -329,6 +389,43 @@ export async function downloadExport(format: 'csv' | 'json', query: ContactQuery
 export const api = {
   health: () => request<HealthOut>('/api/health'),
   meta: () => request<MetaOut>('/api/meta'),
+
+  auth: {
+    login: (email: string, password: string) =>
+      request<TokenOut>('/api/auth/login', { method: 'POST', body: { email, password }, anonymous: true }),
+    register: (body: RegisterRequest) =>
+      request<RegisterOut>('/api/auth/register', { method: 'POST', body, anonymous: true }),
+    me: () => request<AppUser>('/api/auth/me'),
+    changePassword: (body: ChangePasswordRequest) =>
+      request<TokenOut>('/api/auth/change-password', { method: 'POST', body }),
+    /** Crea el PRIMER administrador (solo si no existe ninguno). Exige la ADMIN_API_KEY del backend. */
+    bootstrapAdmin: (body: RegisterRequest, adminApiKey: string) =>
+      request<TokenOut>('/api/auth/bootstrap-admin', {
+        method: 'POST',
+        body,
+        anonymous: true,
+        headers: { 'X-Admin-Key': adminApiKey },
+      }),
+    /** Comprueba una clave de administración sin guardarla. */
+    checkAdminKey: (adminApiKey: string) =>
+      request<AgentService[]>('/api/services', { anonymous: true, headers: { 'X-Admin-Key': adminApiKey } }),
+  },
+
+  users: {
+    list: (query: UserListQuery = {}) => request<UserPage>(`/api/users${buildQuery({ ...query })}`),
+    pendingCount: async () =>
+      (await request<UserPage>(`/api/users${buildQuery({ status: 'pending', page_size: 1 })}`)).pending,
+    create: (body: UserCreateRequest) => request<UserWithPassword>('/api/users', { method: 'POST', body }),
+    approve: (id: string, role: UserRole) =>
+      request<AppUser>(`/api/users/${id}/approve`, { method: 'POST', body: { role } }),
+    reject: (id: string) => request<void>(`/api/users/${id}`, { method: 'DELETE' }),
+    deactivate: (id: string) => request<AppUser>(`/api/users/${id}/deactivate`, { method: 'POST' }),
+    activate: (id: string) => request<AppUser>(`/api/users/${id}/activate`, { method: 'POST' }),
+    update: (id: string, body: { full_name?: string; role?: UserRole }) =>
+      request<AppUser>(`/api/users/${id}`, { method: 'PATCH', body }),
+    resetPassword: (id: string) =>
+      request<UserWithPassword>(`/api/users/${id}/reset-password`, { method: 'POST' }),
+  },
   stats: () => request<StatsOut>('/api/stats'),
 
   contacts: (query: ContactQuery) => request<ContactPage>(`/api/contacts${buildQuery({ ...query })}`),
@@ -376,9 +473,62 @@ export const api = {
   },
 }
 
-/** URL del stream SSE de logs (EventSource no admite cabeceras: la clave admin va en la query). */
-export function logStreamUrl(sinceId: number): string {
-  return apiUrl(`/api/logs/stream${buildQuery({ since_id: sinceId, backlog: sinceId ? 2000 : 500, admin_key: adminKey || undefined })}`)
+interface LogStreamHandlers {
+  onOpen: () => void
+  onLog: (entry: BackendLogEntry) => void
+  onClear: () => void
+}
+
+/**
+ * Stream de logs en tiempo real (Server-Sent Events) leído con fetch para enviar las credenciales
+ * en cabeceras: así ni el token de sesión ni la clave admin quedan en la URL (ni en los logs de acceso).
+ * Termina cuando el servidor cierra el stream; lanza un error si no se puede abrir o se corta.
+ */
+export async function streamLogs(sinceId: number, handlers: LogStreamHandlers, signal: AbortSignal): Promise<void> {
+  const response = await fetch(apiUrl(`/api/logs/stream${buildQuery({ since_id: sinceId, backlog: sinceId ? 2000 : 500 })}`), {
+    headers: { Accept: 'text/event-stream', ...authHeaders() },
+    cache: 'no-store',
+    signal,
+  })
+  const type = response.headers.get('content-type') ?? ''
+  if (!response.ok || !response.body || !type.includes('text/event-stream')) {
+    throw new ApiError(response.status, `El stream de logs respondió ${response.status}`)
+  }
+  handlers.onOpen()
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const dispatch = (block: string) => {
+    let event = 'message'
+    const data: string[] = []
+    for (const line of block.split(/\r?\n/)) {
+      if (!line || line.startsWith(':')) continue
+      const colon = line.indexOf(':')
+      const field = colon === -1 ? line : line.slice(0, colon)
+      const value = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '')
+      if (field === 'event') event = value
+      else if (field === 'data') data.push(value)
+    }
+    if (event === 'clear') handlers.onClear()
+    else if (event === 'log' && data.length) {
+      try {
+        handlers.onLog(JSON.parse(data.join('\n')) as BackendLogEntry)
+      } catch {
+        /* evento malformado */
+      }
+    }
+  }
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let match = buffer.match(/\r?\n\r?\n/)
+    while (match && match.index !== undefined) {
+      dispatch(buffer.slice(0, match.index))
+      buffer = buffer.slice(match.index + match[0].length)
+      match = buffer.match(/\r?\n\r?\n/)
+    }
+  }
 }
 
 export function errorMessage(error: unknown): string {

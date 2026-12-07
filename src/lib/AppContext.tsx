@@ -59,7 +59,8 @@ interface AppState {
 
 const AppContext = createContext<AppState | null>(null)
 
-export function AppProvider({ children }: { children: ReactNode }) {
+/** `canUsePanel = false` (rol lector): no consulta el estado del scraping, que está reservado a admin y operador. */
+export function AppProvider({ children, canUsePanel = true }: { children: ReactNode; canUsePanel?: boolean }) {
   const [meta, setMeta] = useState<MetaOut | null>(null)
   const [health, setHealth] = useState<HealthOut | null>(null)
   const [backendError, setBackendError] = useState<string | null>(null)
@@ -103,6 +104,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const refreshScrape = useCallback(async () => {
+    if (!canUsePanel) return null
     try {
       const status = await api.scrapeStatus()
       setScrape(status)
@@ -110,7 +112,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch {
       return null
     }
-  }, [setScrape])
+  }, [setScrape, canUsePanel])
 
   const refreshServices = useCallback(async () => {
     try {
@@ -155,6 +157,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   usePolling(refreshScrape, running ? 2000 : 15000, true)
   // Durante un trabajo, los contadores de los servicios cambian: se refrescan con menos frecuencia.
   usePolling(refreshServices, 4000, running)
+  // Lectores: no ven el scraping, así que los servicios se refrescan cada 20 s
+  usePolling(refreshServices, 20000, !canUsePanel)
   usePolling(refreshBackend, 20000, true)
 
   const value = useMemo<AppState>(
