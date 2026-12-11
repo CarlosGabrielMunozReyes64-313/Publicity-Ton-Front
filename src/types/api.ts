@@ -57,6 +57,8 @@ export interface MetaOut {
   service_types: ServiceType[]
   extractors: Extractor[]
   scrape_running: boolean
+  /** Catálogo de la clasificación de contactos (backend con país y sector) */
+  classification?: ClassificationCatalog
   defaults: {
     batch_size: number
     max_batch_size: number
@@ -71,6 +73,21 @@ export interface MetaOut {
   }
 }
 
+// ---------------------------------------------------------------- clasificación
+/** Valor de los filtros y de las estadísticas para «Sin clasificar» */
+export const UNCLASSIFIED = 'unknown'
+
+/** De dónde salió la clasificación: perfil del agente local, deducida o sin datos */
+export type ClassSource = 'profile' | 'inferred' | 'none'
+
+export interface ClassificationCatalog {
+  /** Código ISO-2 (o HISP) → nombre */
+  countries: Record<string, string>
+  /** Sector (ferreterias, restaurantes…) → nombre */
+  sectors: Record<string, string>
+  unknown: string
+}
+
 // ---------------------------------------------------------------- contactos
 export interface Contact {
   id: number
@@ -81,6 +98,14 @@ export interface Contact {
   batch_id: string | null
   extracted_by: Extractor | null
   created_at: string
+  /** País ISO-2 (o HISP); null = sin clasificar */
+  country?: string | null
+  /** Sector del negocio; null = sin clasificar */
+  sector?: string | null
+  /** Nivel del perfil Parze (A, B, C) */
+  prospect_level?: string | null
+  /** null = aún no clasificado (contacto antiguo en cola) */
+  class_source?: ClassSource | null
 }
 
 export interface ContactPage {
@@ -101,6 +126,12 @@ export interface ContactQuery {
   service_origin?: ServiceOrigin | ''
   batch_id?: string
   has?: HasFilter | ''
+  /** Código del país o 'unknown' */
+  country?: string
+  /** Sector o 'unknown' */
+  sector?: string
+  /** Nivel Parze (A, B, C) */
+  level?: string
   sort?: ContactSort
   order?: 'asc' | 'desc'
 }
@@ -120,6 +151,12 @@ export interface StatsOut {
   exhausted_services: number
   by_origin: Record<ServiceOrigin, number>
   by_extractor: Record<Extractor, number>
+  /** Clasificación ('unknown' = sin clasificar). Opcionales por compatibilidad con backends anteriores. */
+  by_country?: Record<string, number>
+  by_sector?: Record<string, number>
+  classified_contacts?: number
+  /** Contactos antiguos que el servidor todavía está clasificando */
+  classification_pending?: number
 }
 
 // ---------------------------------------------------------------- servicios

@@ -367,9 +367,9 @@ function filenameFrom(response: Response, fallback: string): string {
 }
 
 export async function downloadExport(format: 'csv' | 'json', query: ContactQuery): Promise<string> {
-  const { q, service_origin, batch_id, has } = query
+  const { q, service_origin, batch_id, has, country, sector, level } = query
   const response = await request<Response>(
-    `/api/contacts/export${buildQuery({ format, q, service_origin, batch_id, has })}`,
+    `/api/contacts/export${buildQuery({ format, q, service_origin, batch_id, has, country, sector, level })}`,
     { raw: true, headers: { Accept: format === 'csv' ? 'text/csv' : 'application/json' } },
   )
   const blob = await response.blob()

@@ -5,6 +5,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  Globe,
   Mail,
   Phone,
   RefreshCw,
@@ -24,10 +25,13 @@ import { usePolling } from '../hooks/usePolling'
 import { useApp } from '../lib/AppContext'
 import { api, downloadExport, errorMessage } from '../lib/api'
 import { catalog } from '../lib/catalog'
+import { UNCLASSIFIED_LABEL, countryName, flagOf, sectorName, sortedCounts, type CountEntry } from '../lib/classification'
 import { fmtDateTime, fmtNumber, fmtRelative, hostOf } from '../lib/format'
 import {
   EXTRACTORS,
   SERVICE_ORIGINS,
+  UNCLASSIFIED,
+  type ClassificationCatalog,
   type Contact,
   type ContactPage,
   type HasFilter,
@@ -156,7 +160,201 @@ function OriginBreakdown({
   )
 }
 
-function ContactRow({ contact, onDelete }: { contact: Contact; onDelete: (c: Contact) => void }) {
+const LIST_LIMIT = 10
+
+function CountList({
+  title,
+  entries,
+  total,
+  selected,
+  onSelect,
+  labelOf,
+  prefixOf,
+}: {
+  title: string
+  entries: CountEntry[]
+  total: number
+  selected: string
+  onSelect: (key: string) => void
+  labelOf: (key: string) => string
+  prefixOf?: (key: string) => string
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const visible = expanded ? entries : entries.slice(0, LIST_LIMIT)
+  const max = entries.reduce((m, e) => Math.max(m, e.value), 0)
+  return (
+    <div className="min-w-0">
+      <p className="mb-2 px-2.5 text-[13px] text-mist-400">{title}</p>
+      {entries.length === 0 ? (
+        <p className="px-2.5 text-[13px] text-mist-500">Sin datos todavía.</p>
+      ) : (
+        <ul className="space-y-0.5">
+          {visible.map((e) => {
+            const active = selected === e.key
+            const unknown = e.key === UNCLASSIFIED
+            const pct = total ? Math.round((e.value / total) * 100) : 0
+            const prefix = prefixOf?.(e.key)
+            return (
+              <li key={e.key}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelect(active ? '' : e.key)}
+                  title={`${labelOf(e.key)}: ${fmtNumber(e.value)} contactos (${pct}%)`}
+                  className={cn(
+                    'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg px-2.5 py-1.5 text-left transition-colors',
+                    active ? 'bg-ink-750 ring-1 ring-ink-600' : 'hover:bg-ink-800',
+                  )}
+                >
+                  <span className={cn('flex min-w-0 items-center gap-2 text-[13px]', unknown ? 'text-mist-400' : 'text-mist-200')}>
+                    {prefix && <span aria-hidden>{prefix}</span>}
+                    <span className="truncate">{labelOf(e.key)}</span>
+                  </span>
+                  <span className="tabular text-[13px] text-mist-100">
+                    {fmtNumber(e.value)}
+                    <span className="ml-1 text-[11.5px] text-mist-500">{pct}%</span>
+                  </span>
+                  <span className="col-span-2 block h-1.5 overflow-hidden rounded-full bg-ink-700/70" aria-hidden>
+                    <span
+                      className={cn('block h-full rounded-full', unknown ? 'bg-ink-500' : 'bg-signal-400/85')}
+                      style={{ width: `${max ? (e.value / max) * 100 : 0}%`, minWidth: 4 }}
+                    />
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {entries.length > LIST_LIMIT && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-1.5 px-2.5 text-[12.5px] text-signal-400 hover:text-signal-300"
+        >
+          {expanded ? 'Ver menos' : `Ver los ${fmtNumber(entries.length)}`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function ClassificationBreakdown({
+  stats,
+  names,
+  country,
+  sector,
+  onCountry,
+  onSector,
+}: {
+  stats: StatsOut | null
+  names: ClassificationCatalog | null | undefined
+  country: string
+  sector: string
+  onCountry: (value: string) => void
+  onSector: (value: string) => void
+}) {
+  const countries = sortedCounts(stats?.by_country)
+  const sectors = sortedCounts(stats?.by_sector)
+  const total = stats?.total_contacts ?? 0
+  const pending = stats?.classification_pending ?? 0
+  if (stats && stats.by_country === undefined) return null // backend anterior, sin clasificación
+  return (
+    <Panel
+      title="Clasificación por país y sector"
+      description={
+        pending > 0
+          ? `Clasificando contactos antiguos: faltan ${fmtNumber(pending)}. Pulsa un país o sector para filtrar.`
+          : 'Pulsa un país o un sector para filtrar la tabla y la exportación.'
+      }
+      actions={
+        country || sector ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              onCountry('')
+              onSector('')
+            }}
+          >
+            Quitar filtros
+          </Button>
+        ) : null
+      }
+    >
+      <div className="grid gap-6 lg:grid-cols-2">
+        <CountList
+          title="Por país"
+          entries={countries}
+          total={total}
+          selected={country}
+          onSelect={onCountry}
+          labelOf={(key) => countryName(key, names)}
+          prefixOf={(key) => flagOf(key)}
+        />
+        <CountList
+          title="Por sector"
+          entries={sectors}
+          total={total}
+          selected={sector}
+          onSelect={onSector}
+          labelOf={(key) => sectorName(key, names)}
+        />
+      </div>
+    </Panel>
+  )
+}
+
+function ClassificationCell({ contact, names }: { contact: Contact; names: ClassificationCatalog | null | undefined }) {
+  if (!contact.country && !contact.sector) {
+    return (
+      <span className="text-[12.5px] text-mist-500">
+        {contact.class_source === null ? 'Clasificando…' : UNCLASSIFIED_LABEL}
+      </span>
+    )
+  }
+  const inferred = contact.class_source === 'inferred'
+  return (
+    <div
+      className="flex min-w-0 flex-col items-start gap-0.5"
+      title={inferred ? 'Deducido del dominio, el correo, el teléfono o la página' : 'Perfil del agente local'}
+    >
+      <span className="flex max-w-full items-center gap-1.5 text-[13px] text-mist-100">
+        {contact.country ? (
+          <>
+            {flagOf(contact.country) ? (
+              <span aria-hidden>{flagOf(contact.country)}</span>
+            ) : (
+              <Globe className="size-3.5 shrink-0 text-mist-500" aria-hidden />
+            )}
+            <span className="truncate">{countryName(contact.country, names)}</span>
+          </>
+        ) : (
+          <span className="text-mist-500">Sin país</span>
+        )}
+      </span>
+      <span className="flex max-w-full items-center gap-1.5 text-[11.5px] text-mist-400">
+        <span className="min-w-0 truncate">{contact.sector ? sectorName(contact.sector, names) : 'Sin sector'}</span>
+        {contact.prospect_level && (
+          <span className="shrink-0 rounded bg-signal-400/12 px-1 text-[11px] font-medium whitespace-nowrap text-signal-300">
+            Nivel {contact.prospect_level}
+          </span>
+        )}
+        {inferred && <span className="shrink-0 whitespace-nowrap text-mist-500">· deducido</span>}
+      </span>
+    </div>
+  )
+}
+
+function ContactRow({
+  contact,
+  names,
+  onDelete,
+}: {
+  contact: Contact
+  names: ClassificationCatalog | null | undefined
+  onDelete: (c: Contact) => void
+}) {
   const toast = useToast()
   const copy = async (value: string, label: string) => {
     try {
@@ -206,6 +404,9 @@ function ContactRow({ contact, onDelete }: { contact: Contact; onDelete: (c: Con
           )}
         </div>
       </td>
+      <td className="w-[220px] max-w-[220px] py-2.5 pr-3">
+        <ClassificationCell contact={contact} names={names} />
+      </td>
       <td className="max-w-[220px] py-2.5 pr-3">
         {contact.source_url ? (
           <a
@@ -246,7 +447,8 @@ function ContactRow({ contact, onDelete }: { contact: Contact; onDelete: (c: Con
 
 export default function ContactsView({ active }: { active: boolean }) {
   const toast = useToast()
-  const { dataVersion, scrape } = useApp()
+  const { dataVersion, scrape, meta } = useApp()
+  const names = meta?.classification
   const [stats, setStats] = useState<StatsOut | null>(null)
   const [page, setPage] = useState<ContactPage | null>(null)
   const [loading, setLoading] = useState(false)
@@ -254,6 +456,8 @@ export default function ContactsView({ active }: { active: boolean }) {
   const [search, setSearchState] = useState('')
   const [origin, setOriginState] = useState<ServiceOrigin | ''>('')
   const [has, setHasState] = useState<HasFilter | ''>('')
+  const [country, setCountryState] = useState('')
+  const [sector, setSectorState] = useState('')
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSizeState] = useState(25)
   const [exporting, setExporting] = useState<'csv' | 'json' | null>(null)
@@ -272,6 +476,14 @@ export default function ContactsView({ active }: { active: boolean }) {
   }
   const setHas = (value: HasFilter | '') => {
     setHasState(value)
+    setPageNumber(1)
+  }
+  const setCountry = (value: string) => {
+    setCountryState(value)
+    setPageNumber(1)
+  }
+  const setSector = (value: string) => {
+    setSectorState(value)
     setPageNumber(1)
   }
   const setPageSize = (value: number) => {
@@ -296,6 +508,8 @@ export default function ContactsView({ active }: { active: boolean }) {
         q,
         service_origin: origin,
         has,
+        country,
+        sector,
       })
       setPage(data)
       setError(null)
@@ -305,7 +519,7 @@ export default function ContactsView({ active }: { active: boolean }) {
     } finally {
       setLoading(false)
     }
-  }, [pageNumber, pageSize, q, origin, has])
+  }, [pageNumber, pageSize, q, origin, has, country, sector])
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- carga inicial desde el backend
@@ -330,7 +544,7 @@ export default function ContactsView({ active }: { active: boolean }) {
   const exportAs = async (format: 'csv' | 'json') => {
     setExporting(format)
     try {
-      const name = await downloadExport(format, { q, service_origin: origin, has })
+      const name = await downloadExport(format, { q, service_origin: origin, has, country, sector })
       toast.success('Exportación descargada', name)
     } catch (err) {
       toast.error('No se pudo exportar', errorMessage(err))
@@ -354,7 +568,13 @@ export default function ContactsView({ active }: { active: boolean }) {
     }
   }
 
-  const filtersActive = Boolean(q || origin || has)
+  const filtersActive = Boolean(q || origin || has || country || sector)
+  const countryOptions = sortedCounts(stats?.by_country)
+  const sectorOptions = sortedCounts(stats?.by_sector)
+  // El filtro elegido sigue en la lista aunque el desglose aún no lo traiga
+  if (country && !countryOptions.some((o) => o.key === country)) countryOptions.push({ key: country, value: 0 })
+  if (sector && !sectorOptions.some((o) => o.key === sector)) sectorOptions.push({ key: sector, value: 0 })
+  const classified = stats?.by_country !== undefined
 
   return (
     <div className="space-y-6">
@@ -402,6 +622,15 @@ export default function ContactsView({ active }: { active: boolean }) {
 
       <OriginBreakdown stats={stats} selected={origin} onSelect={setOrigin} />
 
+      <ClassificationBreakdown
+        stats={stats}
+        names={names}
+        country={country}
+        sector={sector}
+        onCountry={setCountry}
+        onSector={setSector}
+      />
+
       <Panel bodyClassName="p-0">
         <div className="flex flex-wrap items-center gap-2 px-5 py-4">
           <div className="relative min-w-[220px] flex-1">
@@ -440,6 +669,36 @@ export default function ContactsView({ active }: { active: boolean }) {
               <option value="phone">Con teléfono</option>
               <option value="both">Con ambos</option>
             </Select>
+            {classified && (
+              <>
+                <Select
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  aria-label="Filtrar por país"
+                  className="w-44"
+                >
+                  <option value="">Todos los países</option>
+                  {countryOptions.map((o) => (
+                    <option key={o.key} value={o.key}>
+                      {countryName(o.key, names)}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  value={sector}
+                  onChange={(e) => setSector(e.target.value)}
+                  aria-label="Filtrar por sector"
+                  className="w-48"
+                >
+                  <option value="">Todos los sectores</option>
+                  {sectorOptions.map((o) => (
+                    <option key={o.key} value={o.key}>
+                      {sectorName(o.key, names)}
+                    </option>
+                  ))}
+                </Select>
+              </>
+            )}
           </div>
           <IconButton
             icon={RefreshCw}
@@ -465,6 +724,8 @@ export default function ContactsView({ active }: { active: boolean }) {
                     setSearch('')
                     setOrigin('')
                     setHas('')
+                    setCountry('')
+                    setSector('')
                   }}
                 >
                   Limpiar filtros
@@ -473,17 +734,18 @@ export default function ContactsView({ active }: { active: boolean }) {
             }
           >
             {filtersActive
-              ? 'Prueba con otro término o quita el filtro de origen.'
+              ? 'Prueba con otro término o quita los filtros de origen, país o sector.'
               : 'Carga URLs en Scraping o conecta un agente desde Webhook para empezar a recibir contactos.'}
           </EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-[13.5px]">
+            <table className="w-full min-w-[1040px] text-[13.5px]">
               <thead>
                 <tr className="text-left text-[12.5px] text-mist-400">
                   <th className="py-2 pr-3 pl-5 font-medium">Correo</th>
                   <th className="py-2 pr-3 font-medium">Teléfono</th>
                   <th className="py-2 pr-3 font-medium">Origen</th>
+                  <th className="py-2 pr-3 font-medium">País y sector</th>
                   <th className="py-2 pr-3 font-medium">Fuente</th>
                   <th className="py-2 pr-3 font-medium">Lote</th>
                   <th className="py-2 pr-3 font-medium">Recibido</th>
@@ -493,7 +755,9 @@ export default function ContactsView({ active }: { active: boolean }) {
                 </tr>
               </thead>
               <tbody className={cn(loading && 'opacity-70 transition-opacity')}>
-                {page?.items.map((c) => <ContactRow key={c.id} contact={c} onDelete={setToDelete} />)}
+                {page?.items.map((c) => (
+                  <ContactRow key={c.id} contact={c} names={names} onDelete={setToDelete} />
+                ))}
               </tbody>
             </table>
           </div>
