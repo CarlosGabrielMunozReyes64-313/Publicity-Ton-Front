@@ -9,6 +9,7 @@ import { cn } from '../../components/ui/cn'
 import { useApp } from '../../lib/AppContext'
 import { api, errorMessage } from '../../lib/api'
 import { countryName, flagOf, sectorName } from '../../lib/classification'
+import { fmtNumber } from '../../lib/format'
 import type { MailButton, MailPreview, MailRoute, MailRouteInput, MailSender, MailStep } from '../../types/mail'
 import { LEVEL_LABEL, OUTCOME_LABEL, TIMEZONES, blankStep, newKey, starterRoute, targetName } from './shared'
 
@@ -55,23 +56,39 @@ export function RouteEditor({ open, route, senders, variables, onClose, onSaved 
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ step: MailStep; data: MailPreview | null; loading: boolean } | null>(null)
   const [testing, setTesting] = useState<MailStep | null>(null)
+  // Conteos reales de la base: incluyen sectores y países que no están en el catálogo
+  // (p. ej. «comercio», que mandan los agentes en lotes parze-C-MX-comercio)
+  const [counts, setCounts] = useState<{ sectors: Record<string, number>; countries: Record<string, number> }>({ sectors: {}, countries: {} })
 
   useEffect(() => {
     if (open) {
       setForm(route ? toInput(route) : starterRoute(null, ''))
       setError(null)
+      api
+        .stats()
+        .then((s) => setCounts({ sectors: s.by_sector ?? {}, countries: s.by_country ?? {} }))
+        .catch(() => undefined)
     }
   }, [open, route])
 
-  const sectors = useMemo(
-    () => Object.keys(names?.sectors ?? {}).sort((a, b) => sectorName(a, names).localeCompare(sectorName(b, names), 'es')),
-    [names],
-  )
+  const sectors = useMemo(() => {
+    const keys = new Set([...Object.keys(names?.sectors ?? {}), ...Object.keys(counts.sectors)])
+    keys.delete('unknown')
+    if (form.sector && form.sector !== 'unknown') keys.add(form.sector)
+    return [...keys].sort(
+      (a, b) => (counts.sectors[b] ?? 0) - (counts.sectors[a] ?? 0) || sectorName(a, names).localeCompare(sectorName(b, names), 'es'),
+    )
+  }, [names, counts.sectors, form.sector])
   const countries = useMemo(() => {
     const preferred = ['CO', 'MX', 'ES', 'US', 'AR', 'CL', 'PE', 'EC']
-    const all = Object.keys(names?.countries ?? {})
-    return [...preferred.filter((c) => all.includes(c) || !names), ...all.filter((c) => !preferred.includes(c)).sort()]
-  }, [names])
+    const keys = new Set([...Object.keys(names?.countries ?? {}), ...Object.keys(counts.countries), ...form.countries])
+    keys.delete('unknown')
+    const rest = [...keys]
+      .filter((c) => !preferred.includes(c))
+      .sort((a, b) => (counts.countries[b] ?? 0) - (counts.countries[a] ?? 0) || countryName(a, names).localeCompare(countryName(b, names), 'es'))
+    return [...preferred.filter((c) => keys.has(c) || !names), ...rest]
+  }, [names, counts.countries, form.countries])
+  const countLabel = (n: number | undefined) => (n ? ` · ${fmtNumber(n)}` : '')
 
   const set = <K extends keyof MailRouteInput>(key: K, value: MailRouteInput[K]) => setForm((f) => ({ ...f, [key]: value }))
   const toggleIn = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
@@ -173,7 +190,7 @@ export function RouteEditor({ open, route, senders, variables, onClose, onSaved 
 
           <section className="flex flex-col gap-4">
             <h3 className="text-[13px] font-semibold tracking-wide text-mist-400 uppercase">A quién le escribe</h3>
-            <Field label="Sector" htmlFor="route-sector">
+            <Field label="Sector" htmlFor="route-sector" hint="Incluye los sectores que mandan tus agentes. El número es cuántos contactos hay de cada uno.">
               <Select
                 id="route-sector"
                 value={form.sector ?? ''}
@@ -187,10 +204,10 @@ export function RouteEditor({ open, route, senders, variables, onClose, onSaved 
                 }}
               >
                 <option value="">Todos los sectores</option>
-                <option value="unknown">Sin sector</option>
+                <option value="unknown">{`Sin sector${countLabel(counts.sectors.unknown)}`}</option>
                 {sectors.map((s) => (
                   <option key={s} value={s}>
-                    {sectorName(s, names)}
+                    {`${sectorName(s, names)}${countLabel(counts.sectors[s])}`}
                   </option>
                 ))}
               </Select>
@@ -203,10 +220,12 @@ export function RouteEditor({ open, route, senders, variables, onClose, onSaved 
                 {countries.map((c) => (
                   <Chip key={c} active={form.countries.includes(c)} onClick={() => set('countries', toggleIn(form.countries, c))}>
                     {flagOf(c)} {countryName(c, names)}
+                    {counts.countries[c] ? <span className="text-[11.5px] text-mist-500">{fmtNumber(counts.countries[c])}</span> : null}
                   </Chip>
                 ))}
                 <Chip active={form.countries.includes('unknown')} onClick={() => set('countries', toggleIn(form.countries, 'unknown'))}>
                   Sin país
+                  {counts.countries.unknown ? <span className="text-[11.5px] text-mist-500">{fmtNumber(counts.countries.unknown)}</span> : null}
                 </Chip>
               </div>
             </Field>
