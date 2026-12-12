@@ -13,26 +13,38 @@ interface ModalProps {
   width?: 'md' | 'lg'
 }
 
+// Diálogos abiertos, del más antiguo al más reciente: Escape solo cierra el de arriba
+const openStack: string[] = []
+
 export function Modal({ open, onClose, title, description, children, footer, width = 'md' }: ModalProps) {
   const panel = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  // onClose suele ser una función nueva en cada render: guardarla aparte evita que el efecto se
+  // repita (y robe el foco al primer campo) cada vez que el componente padre se vuelve a pintar
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
 
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement as HTMLElement | null
+    openStack.push(titleId)
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape' && openStack[openStack.length - 1] === titleId) closeRef.current()
     }
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
     const first = panel.current?.querySelector<HTMLElement>('input, select, textarea, button:not([data-close])')
     first?.focus()
     return () => {
+      const at = openStack.lastIndexOf(titleId)
+      if (at !== -1) openStack.splice(at, 1)
       document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = ''
+      if (!openStack.length) document.body.style.overflow = ''
       previous?.focus?.()
     }
-  }, [open, onClose])
+  }, [open, titleId])
 
   if (!open) return null
   return (

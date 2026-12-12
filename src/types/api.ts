@@ -457,6 +457,7 @@ export const BACKEND_LOG_CATEGORIES = [
   'webhook',
   'services',
   'contacts',
+  'mail',
 ] as const
 export type BackendLogCategory = (typeof BACKEND_LOG_CATEGORIES)[number]
 

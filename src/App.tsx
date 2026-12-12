@@ -2,6 +2,7 @@ import {
   Database,
   ImageUp,
   KeyRound,
+  Mail,
   PlugZap,
   Radar,
   RefreshCw,
@@ -31,6 +32,7 @@ import { clientLog } from './lib/clientLog'
 import { fmtNumber } from './lib/format'
 import ConnectionView from './views/ConnectionView'
 import ContactsView from './views/ContactsView'
+import EnviosView from './views/EnviosView'
 import ScrapeView from './views/ScrapeView'
 import { type Access, accessOf, canEdit, updateSessionUser, useAuth } from './lib/session'
 import ServicesView from './views/ServicesView'
@@ -38,10 +40,11 @@ import TerminalView from './views/TerminalView'
 import UsersView from './views/UsersView'
 import WebhookView from './views/WebhookView'
 
-type ViewId = 'contactos' | 'scraping' | 'servicios' | 'webhook' | 'terminal' | 'conexion' | 'usuarios'
+type ViewId = 'contactos' | 'envios' | 'scraping' | 'servicios' | 'webhook' | 'terminal' | 'conexion' | 'usuarios'
 
 const NAV: Array<{ id: ViewId; label: string; hint: string; icon: LucideIcon }> = [
   { id: 'contactos', label: 'Base de datos', hint: 'Contactos y métricas', icon: Database },
+  { id: 'envios', label: 'Envíos', hint: 'Rutas de correo por sector', icon: Mail },
   { id: 'scraping', label: 'Scraping', hint: 'Rotación de 10 en 10', icon: Radar },
   { id: 'servicios', label: 'Servicios', hint: 'Turnos y cuotas', icon: Server },
   { id: 'webhook', label: 'Webhook', hint: 'Agentes externos', icon: Webhook },
@@ -53,7 +56,7 @@ const NAV: Array<{ id: ViewId; label: string; hint: string; icon: LucideIcon }> 
 /** Secciones de cada tipo de acceso. Lector: solo ve los servicios (agentes IA). */
 function allowedViews(access: Access): ViewId[] {
   if (access === 'viewer') return ['servicios', 'conexion']
-  if (access === 'operator') return ['contactos', 'scraping', 'servicios', 'webhook', 'terminal', 'conexion']
+  if (access === 'operator') return ['contactos', 'envios', 'scraping', 'servicios', 'webhook', 'terminal', 'conexion']
   return NAV.map((n) => n.id)
 }
 
@@ -376,6 +379,11 @@ function Shell({ access }: { access: Access }) {
             {allowed.includes('contactos') && (
               <div hidden={view !== 'contactos'}>
                 <ContactsView active={view === 'contactos'} />
+              </div>
+            )}
+            {allowed.includes('envios') && (
+              <div hidden={view !== 'envios'}>
+                <EnviosView active={view === 'envios'} />
               </div>
             )}
             {allowed.includes('scraping') && (

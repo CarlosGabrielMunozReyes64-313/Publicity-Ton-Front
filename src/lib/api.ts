@@ -36,6 +36,21 @@ import type {
   UserWithPassword,
   WebhookInfo,
 } from '../types/api'
+import type {
+  MailEnrollment,
+  MailEnrollmentQuery,
+  MailEvent,
+  MailOutcome,
+  MailPage,
+  MailPreview,
+  MailRoute,
+  MailRouteInput,
+  MailRouteStats,
+  MailSender,
+  MailSenderInput,
+  MailStatus,
+  MailStep,
+} from '../types/mail'
 
 // ------------------------------------------------------------------ configuración de conexión
 const ADMIN_KEY_STORAGE = 'publicity-ton.admin-key'
@@ -274,7 +289,7 @@ const SESSION_ENDED: Record<string, string> = {
 }
 
 // Consultas periódicas del panel: no se registran en la terminal salvo que fallen por HTTP
-const QUIET_GET = [/^\/api\/logs/, /^\/api\/scrape\/status/, /^\/api\/health/, /^\/api\/meta/, /^\/api\/stats/, /^\/api\/contacts(\?|$)/, /^\/api\/services$/, /^\/api\/auth\/me$/, /^\/api\/users\?status=pending&page_size=1$/]
+const QUIET_GET = [/^\/api\/mail\/(status|events|senders|routes|enrollments)/, /^\/api\/logs/, /^\/api\/scrape\/status/, /^\/api\/health/, /^\/api\/meta/, /^\/api\/stats/, /^\/api\/contacts(\?|$)/, /^\/api\/services$/, /^\/api\/auth\/me$/, /^\/api\/users\?status=pending&page_size=1$/]
 
 function isQuiet(method: string, path: string): boolean {
   return method === 'GET' && QUIET_GET.some((re) => re.test(path))
@@ -386,6 +401,27 @@ export async function downloadExport(format: 'csv' | 'json', query: ContactQuery
   return name
 }
 
+/** Descarga el CSV de contactos de las rutas de envío (p. ej. los interesados). */
+export async function downloadMailExport(query: MailEnrollmentQuery): Promise<string> {
+  const { route_id, status, outcome, q } = query
+  const response = await request<Response>(`/api/mail/enrollments/export${buildQuery({ route_id, status, outcome, q })}`, {
+    raw: true,
+    headers: { Accept: 'text/csv' },
+  })
+  const blob = await response.blob()
+  const name = filenameFrom(response, 'envios.csv')
+  clientLog('INFO', 'ui', `Exportación de envíos descargada: ${name}`)
+  const href = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = href
+  anchor.download = name
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(href), 2000)
+  return name
+}
+
 export const api = {
   health: () => request<HealthOut>('/api/health'),
   meta: () => request<MetaOut>('/api/meta'),
@@ -449,6 +485,34 @@ export const api = {
 
   logs: (sinceId = 0, limit = 1000) => request<LogPage>(`/api/logs${buildQuery({ since_id: sinceId, limit })}`),
   clearLogs: () => request<ClearLogsResult>('/api/logs', { method: 'DELETE' }),
+
+  mail: {
+    status: () => request<MailStatus>('/api/mail/status'),
+    setEnabled: (enabled: boolean) => request<{ enabled: boolean }>('/api/mail/status', { method: 'PUT', body: { enabled } }),
+    senders: () => request<MailSender[]>('/api/mail/senders'),
+    createSender: (body: MailSenderInput) => request<MailSender>('/api/mail/senders', { method: 'POST', body }),
+    updateSender: (id: number, body: MailSenderInput) => request<MailSender>(`/api/mail/senders/${id}`, { method: 'PUT', body }),
+    removeSender: (id: number) => request<void>(`/api/mail/senders/${id}`, { method: 'DELETE' }),
+    testSender: (id: number, to: string) =>
+      request<{ ok: boolean; to: string; subject: string }>(`/api/mail/senders/${id}/test`, { method: 'POST', body: { to } }),
+    routes: () => request<MailRoute[]>('/api/mail/routes'),
+    createRoute: (body: MailRouteInput) => request<MailRoute>('/api/mail/routes', { method: 'POST', body }),
+    updateRoute: (id: number, body: MailRouteInput) => request<MailRoute>(`/api/mail/routes/${id}`, { method: 'PUT', body }),
+    removeRoute: (id: number) => request<void>(`/api/mail/routes/${id}`, { method: 'DELETE' }),
+    preview: (step: MailStep, physicalAddress: string, routeId?: number) =>
+      routeId
+        ? request<MailPreview>(`/api/mail/routes/${routeId}/preview`, { method: 'POST', body: { step, physical_address: physicalAddress } })
+        : request<MailPreview>('/api/mail/preview', { method: 'POST', body: { step, physical_address: physicalAddress } }),
+    testRoute: (routeId: number, body: { to: string; step: MailStep; sender_id: number | null; physical_address: string }) =>
+      request<{ ok: boolean; to: string; subject: string }>(`/api/mail/routes/${routeId}/test`, { method: 'POST', body }),
+    routeStats: (id: number) => request<MailRouteStats>(`/api/mail/routes/${id}/stats`),
+    events: (query: { route_id?: number; kind?: string; q?: string; limit?: number; offset?: number } = {}) =>
+      request<MailPage<MailEvent>>(`/api/mail/events${buildQuery({ ...query })}`),
+    enrollments: (query: MailEnrollmentQuery = {}) =>
+      request<MailPage<MailEnrollment>>(`/api/mail/enrollments${buildQuery({ ...query })}`),
+    mark: (id: number, outcome: MailOutcome) =>
+      request<{ ok: boolean; status: string; outcome: string }>(`/api/mail/enrollments/${id}/mark`, { method: 'POST', body: { outcome } }),
+  },
 
   services: {
     list: () => request<AgentService[]>('/api/services'),

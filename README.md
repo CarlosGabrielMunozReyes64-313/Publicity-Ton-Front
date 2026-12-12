@@ -47,6 +47,7 @@ Los tipos de `src/types/api.ts` reflejan exactamente los esquemas Pydantic del b
 | Pantalla | Endpoints |
 |---|---|
 | Base de datos | `GET /api/stats`, `GET /api/contacts`, `GET /api/contacts/export`, `DELETE /api/contacts/{id}` |
+| Envíos | `GET/PUT /api/mail/status`, `/api/mail/senders`, `/api/mail/routes` (+ `preview`, `test`, `stats`), `GET /api/mail/events`, `GET /api/mail/enrollments` (+ `export`, `mark`) |
 | Scraping | `POST /api/scrape/start`, `GET /api/scrape/status` (cada 2 s mientras está activo), `POST /api/scrape/stop`, `GET /api/scrape/pending` |
 | Conexión | `GET /api/health`, `GET /api/meta`, `POST /api/services/test-config` |
 | Servicios | `GET/POST /api/services`, `PUT /api/services/{id}`, `PATCH /api/services/{id}/toggle`, `POST /api/services/{id}/reset-limit`, `POST /api/services/reset-all`, `POST /api/services/{id}/test`, `DELETE /api/services/{id}` |
@@ -83,6 +84,7 @@ cualquier navegador o dispositivo con solo iniciar sesión.
 ## Vistas
 
 1. **Base de datos común**: total de contactos, correos únicos, teléfonos únicos y servicios activos; desglose por origen (n8n, Dify, Make, Zapier, Coze, Botpress, **Gemini**, agente propio, motor interno) y por servicio validador del motor interno; búsqueda instantánea, filtro por `service_origin`, paginación y exportación CSV/JSON con los filtros aplicados.
+   - **Envíos**: rutas de correo por sector y país con pasos y botones (cada botón lleva a otro paso o termina la ruta, y «si no hace clic en N días → paso X»); buzones SMTP con límite diario y pausa; interruptor general; actividad en vivo y lista de interesados con exportación CSV.
 2. **Centro de scraping**: carga masiva de URLs (pegar o archivo `.txt`/`.csv`), tamaño de lote (10 por defecto), modo de turnos, servicios incluidos, robots.txt y respaldo regex. El monitor muestra el servicio en turno (incluido Gemini), las 10 tareas del lote con su estado, progreso, rotaciones automáticas, uso por servicio, resultados recientes y registro de eventos.
 3. **Servicios y turnos**: alta, edición, activación/desactivación, prueba de conexión, reinicio de cuota diaria (individual o de todos) y eliminación de servicios `n8n`, `Dify`, `Make`, `Zapier`, `Coze`, `Botpress`, `Gemini` y `openai_compatible`, con `batch_size = 10` por defecto.
    - **Exportar agentes**: descarga `publicity-ton-agentes-AAAA-MM-DD.json` con la configuración de todos los agentes (claves incluidas, opcional) y, si quieres, la conexión del panel (URL de la API y clave de administración). **El archivo contiene secretos**: guárdalo en privado.
@@ -134,5 +136,5 @@ src/
 │   ├── LoginScreen.tsx     # Iniciar sesión, solicitar cuenta, crear el primer admin
 │   ├── AccountMenu.tsx     # Mi cuenta (contraseña) y cerrar sesión
 │   └── ui/                 # Botones, campos, modal, toasts, bloques de código…
-└── views/                  # ContactsView, ScrapeView, ServicesView, WebhookView, TerminalView, ConnectionView, UsersView
+└── views/                  # ContactsView, EnviosView (+ envios/), ScrapeView, ServicesView, WebhookView, TerminalView, ConnectionView, UsersView
 ```
