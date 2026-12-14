@@ -32,7 +32,9 @@ export const STATUS_TONE: Record<EnrollmentStatus, string> = {
 
 export const EVENT_LABEL: Record<MailEventKind, string> = {
   sent: 'Enviado',
-  click: 'Respondió',
+  click: 'Clic en botón',
+  replied: 'Contestó por correo',
+  auto_reply: 'Respuesta automática',
   no_action: 'Sin respuesta',
   finished: 'Terminó',
   unsubscribed: 'Baja',
@@ -43,6 +45,8 @@ export const EVENT_LABEL: Record<MailEventKind, string> = {
 export const EVENT_TONE: Record<MailEventKind, string> = {
   sent: 'bg-signal-400/12 text-signal-300',
   click: 'bg-ok-400/12 text-ok-400',
+  replied: 'bg-ok-400/12 text-ok-400',
+  auto_reply: 'bg-ink-700 text-mist-300',
   no_action: 'bg-ink-700 text-mist-300',
   finished: 'bg-ink-700 text-mist-400',
   unsubscribed: 'bg-bad-400/12 text-bad-400',
@@ -72,12 +76,38 @@ export const TIMEZONES: Array<{ id: string; label: string }> = [
   { id: 'Europe/Madrid', label: 'Madrid (España)' },
 ]
 
-export const SMTP_PRESETS: Array<{ id: string; label: string; host: string; port: number; security: MailSenderInput['smtp_security']; hint: string }> = [
-  { id: 'mailpit', label: 'Mailpit (prueba local)', host: 'localhost', port: 1025, security: 'none', hint: 'No envía nada de verdad: los correos se ven en http://localhost:8025.' },
-  { id: 'google', label: 'Google Workspace', host: 'smtp.gmail.com', port: 587, security: 'starttls', hint: 'Usuario: el correo completo. Contraseña: una «contraseña de aplicación» (requiere verificación en 2 pasos).' },
-  { id: 'zoho', label: 'Zoho Mail', host: 'smtp.zoho.com', port: 587, security: 'starttls', hint: 'Usuario: el correo completo. Si tienes 2 pasos, usa una contraseña de aplicación.' },
-  { id: 'other', label: 'Otro servidor', host: '', port: 587, security: 'starttls', hint: 'Los datos SMTP te los da tu proveedor de correo.' },
+export const SMTP_PRESETS: Array<{
+  id: string
+  label: string
+  host: string
+  port: number
+  security: MailSenderInput['smtp_security']
+  /** ¿Se pueden leer las respuestas por IMAP con la misma contraseña? */
+  imap: boolean
+  hint: string
+}> = [
+  { id: 'mailpit', label: 'Mailpit (prueba local)', host: 'localhost', port: 1025, security: 'none', imap: false, hint: 'No envía nada de verdad: los correos se ven en http://localhost:8025.' },
+  { id: 'google', label: 'Google Workspace', host: 'smtp.gmail.com', port: 587, security: 'starttls', imap: true, hint: 'Usuario: el correo completo. Contraseña: una «contraseña de aplicación» (requiere verificación en 2 pasos). La misma sirve para leer las respuestas.' },
+  { id: 'microsoft', label: 'Microsoft 365', host: 'smtp.office365.com', port: 587, security: 'starttls', imap: false, hint: 'TI debe habilitar «SMTP AUTH» en el buzón. Microsoft no deja leer la bandeja con contraseña: las respuestas por correo hay que marcarlas a mano en Actividad.' },
+  { id: 'zoho', label: 'Zoho Mail', host: 'smtp.zoho.com', port: 587, security: 'starttls', imap: true, hint: 'Usuario: el correo completo. Si tienes 2 pasos, usa una contraseña de aplicación (activa IMAP en la configuración de Zoho).' },
+  { id: 'other', label: 'Otro servidor', host: '', port: 587, security: 'starttls', imap: true, hint: 'Los datos SMTP e IMAP te los da tu proveedor de correo.' },
 ]
+
+const KNOWN_IMAP_HOSTS: Record<string, string> = {
+  'smtp.gmail.com': 'imap.gmail.com',
+  'smtp-relay.gmail.com': 'imap.gmail.com',
+  'smtp.office365.com': 'outlook.office365.com',
+  'smtp.zoho.com': 'imap.zoho.com',
+  'smtppro.zoho.com': 'imappro.zoho.com',
+}
+
+/** Servidor IMAP que usará el backend si el campo queda vacío (misma regla que app/mail/inbox.py). */
+export function imapHostFor(smtpHost: string): string {
+  const host = smtpHost.trim().toLowerCase()
+  if (KNOWN_IMAP_HOSTS[host]) return KNOWN_IMAP_HOSTS[host]
+  if (host.startsWith('smtp.')) return `imap.${host.slice(5)}`
+  return host
+}
 
 export function emptySender(count: number): MailSenderInput {
   return {
@@ -93,6 +123,10 @@ export function emptySender(count: number): MailSenderInput {
     daily_limit: 50,
     interval_seconds: 90,
     enabled: true,
+    imap_enabled: false, // Mailpit no tiene bandeja; se activa al elegir Google Workspace u otro proveedor
+    imap_host: null,
+    imap_port: 993,
+    imap_folder: 'INBOX',
   }
 }
 
@@ -118,39 +152,26 @@ export function blankStep(taken: string[], index: number): MailStep {
   }
 }
 
+/**
+ * Ruta inicial: un primer correo y, si no hay respuesta en 5 días, el mismo correo otra vez.
+ * Quien pulsa «No me interesa», contesta por correo, se da de baja o rebota no recibe el reenvío.
+ */
 export function starterRoute(sector: string | null, sectorLabel: string): MailRouteInput {
+  const subject = '{{sitio}}: tu tienda en línea con Parze'
+  const body =
+    'Hola, equipo de {{sitio}}:\n\nVimos su negocio y creemos que Parze les puede ayudar a vender en línea en pocos días, con pagos y envíos incluidos.\n\n¿Les gustaría que les contemos cómo funciona?'
+  const buttons = (): MailStep['buttons'] => [
+    { key: 'si', label: 'Sí, quiero saber más', outcome: 'interested', next: null, thanks: '¡Gracias! Te escribimos en menos de un día hábil.' },
+    { key: 'no', label: 'No me interesa', outcome: 'not_interested', next: null, thanks: 'Entendido, gracias por responder. No te escribiremos más sobre esto.' },
+  ]
   const steps: MailStep[] = [
-    {
-      key: 'p1',
-      name: 'Presentación',
-      subject: '{{sitio}}: tu tienda en línea con Parze',
-      body:
-        'Hola, equipo de {{sitio}}:\n\nVimos su negocio y creemos que Parze les puede ayudar a vender en línea en pocos días, con pagos y envíos incluidos.\n\n¿Les gustaría que les contemos cómo funciona?',
-      buttons: [
-        { key: 'si', label: 'Sí, quiero saber más', outcome: 'interested', next: 'p2', thanks: '¡Gracias! En breve te enviamos la información.' },
-        { key: 'no', label: 'No me interesa', outcome: 'not_interested', next: null, thanks: 'Entendido, gracias por responder. No te escribiremos más sobre esto.' },
-      ],
-      wait_days: 4,
-      no_action_next: 'p3',
-    },
+    { key: 'p1', name: 'Presentación', subject, body, buttons: buttons(), wait_days: 5, no_action_next: 'p2' },
     {
       key: 'p2',
-      name: 'Información',
-      subject: 'Así funciona Parze para {{sitio}}',
-      body: 'Hola de nuevo:\n\nTe cuento en tres pasos cómo quedaría la tienda de {{sitio}}…\n\nResponde a este correo y agendamos una llamada.',
-      buttons: [],
-      wait_days: 0,
-      no_action_next: null,
-    },
-    {
-      key: 'p3',
-      name: 'Recordatorio',
-      subject: '¿Lo viste, {{sitio}}?',
-      body: 'Hola:\n\nTe escribimos hace unos días sobre vender en línea con Parze. ¿Te interesa?',
-      buttons: [
-        { key: 'si', label: 'Sí, cuéntame', outcome: 'interested', next: 'p2', thanks: '¡Gracias! En breve te enviamos la información.' },
-        { key: 'no', label: 'No, gracias', outcome: 'not_interested', next: null, thanks: 'Entendido, no te escribiremos más.' },
-      ],
+      name: 'Reenvío',
+      subject,
+      body: `Le escribo de nuevo por si mi mensaje anterior se perdió.\n\n${body}`,
+      buttons: buttons(),
       wait_days: 7,
       no_action_next: null,
     },
@@ -161,7 +182,7 @@ export function starterRoute(sector: string | null, sectorLabel: string): MailRo
     priority: 100,
     sector,
     countries: [],
-    levels: ['A', 'B', 'C', 'SIN'],
+    levels: ['A', 'B'],
     sender_ids: [],
     timezone: 'America/Bogota',
     start_hour: 8,

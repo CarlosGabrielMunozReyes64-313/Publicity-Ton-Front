@@ -231,7 +231,7 @@ export function PeoplePanel({ active, routes, onChanged }: { active: boolean; ro
       </div>
       {items.length === 0 ? (
         <EmptyState icon={<Users className="size-7" />} title={outcome === 'interested' ? 'Aún no hay interesados' : 'Nadie con estos filtros'}>
-          Los que pulsen un botón marcado como «Interesado» aparecen aquí.
+          Aquí aparecen los que pulsen un botón de «Interesado» o contesten el correo con interés.
         </EmptyState>
       ) : (
         <div className="overflow-x-auto">

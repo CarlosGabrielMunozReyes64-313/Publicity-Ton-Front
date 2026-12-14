@@ -3,7 +3,7 @@
 export type MailOutcome = 'interested' | 'not_interested' | 'other'
 export type SmtpSecurity = 'starttls' | 'ssl' | 'none'
 export type EnrollmentStatus = 'active' | 'waiting' | 'finished' | 'unsubscribed' | 'bounced' | 'skipped'
-export type MailEventKind = 'sent' | 'click' | 'no_action' | 'finished' | 'unsubscribed' | 'bounced' | 'error'
+export type MailEventKind = 'sent' | 'click' | 'no_action' | 'finished' | 'unsubscribed' | 'bounced' | 'error' | 'replied' | 'auto_reply'
 
 export interface MailProblem {
   code: string
@@ -27,6 +27,33 @@ export interface MailStatus {
   outcomes: MailOutcome[]
   levels: string[]
   public_base_url: string
+  inbox?: MailInboxStatus
+}
+
+/** Lector de la bandeja (respuestas, bajas y rebotes por IMAP). */
+export interface MailInboxStatus {
+  poll_seconds: number
+  readers: number
+  last_poll_at: string | null
+  last_error: string | null
+  last_summary: Partial<Record<'senders' | 'read' | 'replied' | 'bounced' | 'auto' | 'ignored', number>>
+}
+
+export interface MailInboxPoll {
+  senders: number
+  read: number
+  replied: number
+  bounced: number
+  auto: number
+  ignored: number
+  skipped_reason: string | null
+}
+
+export interface MailInboxCheck {
+  ok: boolean
+  host: string
+  folder: string
+  messages: number
 }
 
 export interface MailSender {
@@ -49,6 +76,13 @@ export interface MailSender {
   last_error: string | null
   sent_24h: number
   created_at: string
+  imap_enabled: boolean
+  imap_host: string | null
+  imap_host_effective: string
+  imap_port: number
+  imap_folder: string
+  imap_checked_at: string | null
+  imap_error: string | null
 }
 
 export interface MailSenderInput {
@@ -65,6 +99,10 @@ export interface MailSenderInput {
   daily_limit: number
   interval_seconds: number
   enabled: boolean
+  imap_enabled: boolean
+  imap_host: string | null
+  imap_port: number
+  imap_folder: string
 }
 
 export interface MailButton {

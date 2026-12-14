@@ -40,6 +40,8 @@ import type {
   MailEnrollment,
   MailEnrollmentQuery,
   MailEvent,
+  MailInboxCheck,
+  MailInboxPoll,
   MailOutcome,
   MailPage,
   MailPreview,
@@ -495,6 +497,8 @@ export const api = {
     removeSender: (id: number) => request<void>(`/api/mail/senders/${id}`, { method: 'DELETE' }),
     testSender: (id: number, to: string) =>
       request<{ ok: boolean; to: string; subject: string }>(`/api/mail/senders/${id}/test`, { method: 'POST', body: { to } }),
+    testInbox: (id: number) => request<MailInboxCheck>(`/api/mail/senders/${id}/imap-test`, { method: 'POST' }),
+    pollInbox: () => request<MailInboxPoll>('/api/mail/inbox/poll', { method: 'POST' }),
     routes: () => request<MailRoute[]>('/api/mail/routes'),
     createRoute: (body: MailRouteInput) => request<MailRoute>('/api/mail/routes', { method: 'POST', body }),
     updateRoute: (id: number, body: MailRouteInput) => request<MailRoute>(`/api/mail/routes/${id}`, { method: 'PUT', body }),
