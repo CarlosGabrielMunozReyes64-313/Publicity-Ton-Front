@@ -3,7 +3,7 @@
 export type MailOutcome = 'interested' | 'not_interested' | 'other'
 export type SmtpSecurity = 'starttls' | 'ssl' | 'none'
 export type EnrollmentStatus = 'active' | 'waiting' | 'finished' | 'unsubscribed' | 'bounced' | 'skipped'
-export type MailEventKind = 'sent' | 'click' | 'no_action' | 'finished' | 'unsubscribed' | 'bounced' | 'error' | 'replied' | 'auto_reply'
+export type MailEventKind = 'sent' | 'click' | 'no_action' | 'finished' | 'unsubscribed' | 'bounced' | 'error' | 'replied' | 'auto_reply' | 'chat'
 
 export interface MailProblem {
   code: string
@@ -136,6 +136,8 @@ export interface MailRouteInput {
   end_hour: number
   weekdays_only: boolean
   physical_address: string
+  /** Enlaces de WhatsApp y Telegram con el código del contacto (si el backend los tiene configurados). */
+  chat_links: boolean
   steps: MailStep[]
 }
 

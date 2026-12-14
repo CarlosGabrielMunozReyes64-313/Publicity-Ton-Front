@@ -136,7 +136,7 @@ export function RouteEditor({ open, route, senders, variables, onClose, onSaved 
   const openPreview = async (step: MailStep) => {
     setPreview({ step, data: null, loading: true })
     try {
-      const data = await api.mail.preview(step, form.physical_address, route?.id)
+      const data = await api.mail.preview(step, form.physical_address, route?.id, form.chat_links)
       setPreview({ step, data, loading: false })
     } catch (err) {
       setPreview(null)
@@ -291,6 +291,13 @@ export function RouteEditor({ open, route, senders, variables, onClose, onSaved 
                 maxLength={300}
               />
             </Field>
+            <Toggle
+              checked={form.chat_links ?? true}
+              onChange={(v) => set('chat_links', v)}
+              label="Botones de WhatsApp y Telegram"
+              description="Cada correo invita a escribir por chat con el código del contacto. Si escribe, la ruta se detiene y queda como interesado."
+              size="sm"
+            />
           </section>
 
           <section className="flex flex-col gap-3">

@@ -53,6 +53,7 @@ import type {
   MailStatus,
   MailStep,
 } from '../types/mail'
+import type { ChatContact, ChatMessage, ChatSendInput, ChatSettings, ChatStatus } from '../types/chat'
 
 // ------------------------------------------------------------------ configuración de conexión
 const ADMIN_KEY_STORAGE = 'publicity-ton.admin-key'
@@ -503,10 +504,10 @@ export const api = {
     createRoute: (body: MailRouteInput) => request<MailRoute>('/api/mail/routes', { method: 'POST', body }),
     updateRoute: (id: number, body: MailRouteInput) => request<MailRoute>(`/api/mail/routes/${id}`, { method: 'PUT', body }),
     removeRoute: (id: number) => request<void>(`/api/mail/routes/${id}`, { method: 'DELETE' }),
-    preview: (step: MailStep, physicalAddress: string, routeId?: number) =>
+    preview: (step: MailStep, physicalAddress: string, routeId?: number, chatLinks?: boolean) =>
       routeId
-        ? request<MailPreview>(`/api/mail/routes/${routeId}/preview`, { method: 'POST', body: { step, physical_address: physicalAddress } })
-        : request<MailPreview>('/api/mail/preview', { method: 'POST', body: { step, physical_address: physicalAddress } }),
+        ? request<MailPreview>(`/api/mail/routes/${routeId}/preview`, { method: 'POST', body: { step, physical_address: physicalAddress, chat_links: chatLinks } })
+        : request<MailPreview>('/api/mail/preview', { method: 'POST', body: { step, physical_address: physicalAddress, chat_links: chatLinks } }),
     testRoute: (routeId: number, body: { to: string; step: MailStep; sender_id: number | null; physical_address: string }) =>
       request<{ ok: boolean; to: string; subject: string }>(`/api/mail/routes/${routeId}/test`, { method: 'POST', body }),
     routeStats: (id: number) => request<MailRouteStats>(`/api/mail/routes/${id}/stats`),
@@ -516,6 +517,17 @@ export const api = {
       request<MailPage<MailEnrollment>>(`/api/mail/enrollments${buildQuery({ ...query })}`),
     mark: (id: number, outcome: MailOutcome) =>
       request<{ ok: boolean; status: string; outcome: string }>(`/api/mail/enrollments/${id}/mark`, { method: 'POST', body: { outcome } }),
+  },
+
+  chat: {
+    status: () => request<ChatStatus>('/api/chat/status'),
+    saveSettings: (body: ChatSettings) => request<ChatSettings>('/api/chat/settings', { method: 'PUT', body }),
+    contacts: (query: { channel?: string; q?: string; limit?: number; offset?: number } = {}) =>
+      request<{ items: ChatContact[]; total: number }>(`/api/chat/contacts${buildQuery({ ...query })}`),
+    messages: (id: number) => request<{ contact: ChatContact; messages: ChatMessage[] }>(`/api/chat/contacts/${id}/messages`),
+    send: (id: number, body: ChatSendInput) => request<{ ok: boolean; message: ChatMessage }>(`/api/chat/contacts/${id}/send`, { method: 'POST', body }),
+    optout: (id: number) => request<{ ok: boolean }>(`/api/chat/contacts/${id}/optout`, { method: 'POST' }),
+    telegramConnect: () => request<{ ok: boolean; username: string | null; webhook_url: string; warning?: string }>('/api/chat/telegram/connect', { method: 'POST' }),
   },
 
   services: {

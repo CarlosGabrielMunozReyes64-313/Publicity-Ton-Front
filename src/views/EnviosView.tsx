@@ -13,16 +13,18 @@ import { countryName, flagOf, sectorName } from '../lib/classification'
 import { fmtNumber, fmtRelative } from '../lib/format'
 import type { MailRoute, MailRouteStats, MailSender, MailStatus } from '../types/mail'
 import { ActivityPanel, PeoplePanel } from './envios/Activity'
+import { ChatsPanel } from './envios/Chats'
 import { RouteEditor } from './envios/RouteEditor'
 import { SendersPanel } from './envios/Senders'
 import { LEVEL_LABEL, OUTCOME_LABEL, targetName } from './envios/shared'
 
-type Tab = 'rutas' | 'buzones' | 'actividad' | 'contactos'
+type Tab = 'rutas' | 'buzones' | 'actividad' | 'contactos' | 'chats'
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'rutas', label: 'Rutas' },
   { id: 'buzones', label: 'Buzones' },
   { id: 'actividad', label: 'Actividad' },
   { id: 'contactos', label: 'Contactos en ruta' },
+  { id: 'chats', label: 'Chats' },
 ]
 
 function Metric({ label, value, detail }: { label: string; value: number | undefined; detail: string }) {
@@ -231,6 +233,9 @@ export default function EnviosView({ active }: { active: boolean }) {
       </div>
       <div hidden={tab !== 'contactos'}>
         <PeoplePanel active={active && tab === 'contactos'} routes={routes} onChanged={() => void loadStatus()} />
+      </div>
+      <div hidden={tab !== 'chats'}>
+        <ChatsPanel active={active && tab === 'chats'} />
       </div>
 
       <RouteEditor

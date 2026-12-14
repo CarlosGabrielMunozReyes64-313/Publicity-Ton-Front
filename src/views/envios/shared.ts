@@ -35,6 +35,7 @@ export const EVENT_LABEL: Record<MailEventKind, string> = {
   click: 'Clic en botón',
   replied: 'Contestó por correo',
   auto_reply: 'Respuesta automática',
+  chat: 'Escribió por chat',
   no_action: 'Sin respuesta',
   finished: 'Terminó',
   unsubscribed: 'Baja',
@@ -47,6 +48,7 @@ export const EVENT_TONE: Record<MailEventKind, string> = {
   click: 'bg-ok-400/12 text-ok-400',
   replied: 'bg-ok-400/12 text-ok-400',
   auto_reply: 'bg-ink-700 text-mist-300',
+  chat: 'bg-ok-400/12 text-ok-400',
   no_action: 'bg-ink-700 text-mist-300',
   finished: 'bg-ink-700 text-mist-400',
   unsubscribed: 'bg-bad-400/12 text-bad-400',
@@ -189,6 +191,7 @@ export function starterRoute(sector: string | null, sectorLabel: string): MailRo
     end_hour: 18,
     weekdays_only: true,
     physical_address: '',
+    chat_links: true,
     steps,
   }
 }
