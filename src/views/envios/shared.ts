@@ -89,6 +89,7 @@ export const SMTP_PRESETS: Array<{
   hint: string
 }> = [
   { id: 'mailpit', label: 'Mailpit (prueba local)', host: 'localhost', port: 1025, security: 'none', imap: false, hint: 'No envía nada de verdad: los correos se ven en http://localhost:8025.' },
+  { id: 'hostinger', label: 'Hostinger', host: 'smtp.hostinger.com', port: 465, security: 'ssl', imap: true, hint: 'Usuario: el correo completo. Contraseña: la del buzón (la misma sirve para leer las respuestas). En hPanel → Correos, activa el DKIM. El plan Business Starter permite 1.000 envíos al día por buzón.' },
   { id: 'google', label: 'Google Workspace', host: 'smtp.gmail.com', port: 587, security: 'starttls', imap: true, hint: 'Usuario: el correo completo. Contraseña: una «contraseña de aplicación» (requiere verificación en 2 pasos). La misma sirve para leer las respuestas.' },
   { id: 'microsoft', label: 'Microsoft 365', host: 'smtp.office365.com', port: 587, security: 'starttls', imap: false, hint: 'TI debe habilitar «SMTP AUTH» en el buzón. Microsoft no deja leer la bandeja con contraseña: las respuestas por correo hay que marcarlas a mano en Actividad.' },
   { id: 'zoho', label: 'Zoho Mail', host: 'smtp.zoho.com', port: 587, security: 'starttls', imap: true, hint: 'Usuario: el correo completo. Si tienes 2 pasos, usa una contraseña de aplicación (activa IMAP en la configuración de Zoho).' },
@@ -100,6 +101,7 @@ const KNOWN_IMAP_HOSTS: Record<string, string> = {
   'smtp-relay.gmail.com': 'imap.gmail.com',
   'smtp.office365.com': 'outlook.office365.com',
   'smtp.zoho.com': 'imap.zoho.com',
+  'smtp.hostinger.com': 'imap.hostinger.com',
   'smtppro.zoho.com': 'imappro.zoho.com',
 }
 
@@ -157,13 +159,14 @@ export function blankStep(taken: string[], index: number): MailStep {
 /**
  * Ruta inicial: un primer correo y, si no hay respuesta en 5 días, el mismo correo otra vez.
  * Quien pulsa «No me interesa», contesta por correo, se da de baja o rebota no recibe el reenvío.
+ * El botón «Agendar una cita» puede llevar al calendario propio (campo «Enlace» del botón).
  */
-export function starterRoute(sector: string | null, sectorLabel: string): MailRouteInput {
-  const subject = '{{sitio}}: tu tienda en línea con Parze'
+export function starterRoute(sector: string | null, sectorLabel: string, brand = 'CNS'): MailRouteInput {
+  const subject = '{{sitio}}: vende en línea con tu propia tienda'
   const body =
-    'Hola, equipo de {{sitio}}:\n\nVimos su negocio y creemos que Parze les puede ayudar a vender en línea en pocos días, con pagos y envíos incluidos.\n\n¿Les gustaría que les contemos cómo funciona?'
+    `Hola, equipo de {{sitio}}:\n\nSoy del equipo de ${brand}. Ayudamos a negocios como el suyo a vender en línea en pocos días, con una tienda propia, pagos y envíos incluidos.\n\n¿Les gustaría agendar una llamada corta para mostrarles cómo funcionaría para ustedes?`
   const buttons = (): MailStep['buttons'] => [
-    { key: 'si', label: 'Sí, quiero saber más', outcome: 'interested', next: null, thanks: '¡Gracias! Te escribimos en menos de un día hábil.' },
+    { key: 'cita', label: 'Agendar una cita', outcome: 'interested', next: null, thanks: '¡Gracias! Te escribimos en menos de un día hábil para agendar.', url: null },
     { key: 'no', label: 'No me interesa', outcome: 'not_interested', next: null, thanks: 'Entendido, gracias por responder. No te escribiremos más sobre esto.' },
   ]
   const steps: MailStep[] = [

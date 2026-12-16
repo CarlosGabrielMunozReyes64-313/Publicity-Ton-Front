@@ -27,6 +27,8 @@ export interface MailStatus {
   outcomes: MailOutcome[]
   levels: string[]
   public_base_url: string
+  /** Nombre de la campaña (BRAND_NAME del backend) */
+  brand?: string
   inbox?: MailInboxStatus
 }
 
@@ -111,6 +113,8 @@ export interface MailButton {
   outcome: MailOutcome
   next: string | null
   thanks: string
+  /** Página o calendario al que lleva el botón (con ?ref=<código> y utm_*). Vacío = página de gracias. */
+  url?: string | null
 }
 
 export interface MailStep {

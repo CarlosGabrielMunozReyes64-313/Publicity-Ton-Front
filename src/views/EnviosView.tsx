@@ -241,6 +241,7 @@ export default function EnviosView({ active }: { active: boolean }) {
       <RouteEditor
         open={editing !== null}
         route={editing === 'new' ? null : editing}
+        brand={status?.brand}
         senders={senders}
         variables={status?.variables ?? {}}
         onClose={() => setEditing(null)}

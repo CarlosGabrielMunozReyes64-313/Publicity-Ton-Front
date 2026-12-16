@@ -256,7 +256,7 @@ function Conversation({ contact, onChanged }: { contact: ChatContact; onChanged:
         ) : needsTemplate ? (
           <div className="flex flex-wrap items-end gap-2">
             <Field label="Plantilla aprobada en Meta" htmlFor="chat-template" className="min-w-[14rem] flex-1">
-              <Input id="chat-template" value={template} onChange={(e) => setTemplate(e.target.value)} placeholder="seguimiento_parze" required />
+              <Input id="chat-template" value={template} onChange={(e) => setTemplate(e.target.value)} placeholder="seguimiento_comercial" required />
             </Field>
             <Field label="Idioma" htmlFor="chat-lang" className="w-24">
               <Input id="chat-lang" value={language} onChange={(e) => setLanguage(e.target.value)} />

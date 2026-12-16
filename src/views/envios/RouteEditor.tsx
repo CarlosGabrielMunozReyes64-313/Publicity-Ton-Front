@@ -41,28 +41,30 @@ function toInput(route: MailRoute): MailRouteInput {
 interface RouteEditorProps {
   open: boolean
   route: MailRoute | null
+  /** Nombre de la campaña para la ruta inicial (BRAND_NAME del backend) */
+  brand?: string
   senders: MailSender[]
   variables: Record<string, string>
   onClose: () => void
   onSaved: (route: MailRoute) => void
 }
 
-export function RouteEditor({ open, route, senders, variables, onClose, onSaved }: RouteEditorProps) {
+export function RouteEditor({ open, route, brand = 'CNS', senders, variables, onClose, onSaved }: RouteEditorProps) {
   const { meta } = useApp()
   const toast = useToast()
   const names = meta?.classification
-  const [form, setForm] = useState<MailRouteInput>(() => (route ? toInput(route) : starterRoute(null, '')))
+  const [form, setForm] = useState<MailRouteInput>(() => (route ? toInput(route) : starterRoute(null, '', brand)))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ step: MailStep; data: MailPreview | null; loading: boolean } | null>(null)
   const [testing, setTesting] = useState<MailStep | null>(null)
   // Conteos reales de la base: incluyen sectores y países que no están en el catálogo
-  // (p. ej. «comercio», que mandan los agentes en lotes parze-C-MX-comercio)
+  // (p. ej. «comercio», que mandan los agentes en lotes de perfil C-MX-comercio)
   const [counts, setCounts] = useState<{ sectors: Record<string, number>; countries: Record<string, number> }>({ sectors: {}, countries: {} })
 
   useEffect(() => {
     if (open) {
-      setForm(route ? toInput(route) : starterRoute(null, ''))
+      setForm(route ? toInput(route) : starterRoute(null, '', brand))
       setError(null)
       api
         .stats()
@@ -287,7 +289,7 @@ export function RouteEditor({ open, route, senders, variables, onClose, onSaved 
                 id="route-address"
                 value={form.physical_address}
                 onChange={(e) => set('physical_address', e.target.value)}
-                placeholder="Parze SAS · Calle 00 # 00-00, Bogotá, Colombia"
+                placeholder="Razón social · Calle 00 # 00-00, Ciudad, País"
                 maxLength={300}
               />
             </Field>
@@ -482,13 +484,28 @@ function StepCard({ step, index, steps, variables, canTest, onChange, onRemove, 
               </Select>
               <IconButton icon={X} label="Quitar botón" tone="danger" onClick={() => set('buttons', step.buttons.filter((_, j) => j !== i))} />
               <Input
-                aria-label="Mensaje de agradecimiento"
-                placeholder="Mensaje que ve al confirmar (opcional)"
-                value={button.thanks}
-                maxLength={600}
-                onChange={(e) => setButton(i, { ...button, thanks: e.target.value })}
+                aria-label="Enlace del botón"
+                type="url"
+                placeholder="Enlace a tu página o calendario (opcional): https://…"
+                value={button.url ?? ''}
+                maxLength={500}
+                onChange={(e) => setButton(i, { ...button, url: e.target.value.trim() || null })}
                 className="sm:col-span-4"
               />
+              {button.url ? (
+                <p className="text-[12px] text-mist-500 sm:col-span-4">
+                  Al pulsar «Continuar» se registra la respuesta y se abre el enlace con el código del contacto (?ref=…) y las marcas utm de la ruta.
+                </p>
+              ) : (
+                <Input
+                  aria-label="Mensaje de agradecimiento"
+                  placeholder="Mensaje que ve al confirmar (opcional)"
+                  value={button.thanks}
+                  maxLength={600}
+                  onChange={(e) => setButton(i, { ...button, thanks: e.target.value })}
+                  className="sm:col-span-4"
+                />
+              )}
             </div>
           ))}
           {step.buttons.length < 3 && (
@@ -601,7 +618,7 @@ function TestSendDialog({
     >
       <form id="test-send-form" onSubmit={send} className="flex flex-col gap-4">
         <Field label="Enviar a" htmlFor="test-to" required>
-          <Input id="test-to" type="email" required value={to} onChange={(e) => setTo(e.target.value)} placeholder="tu-correo@parze.co" />
+          <Input id="test-to" type="email" required value={to} onChange={(e) => setTo(e.target.value)} placeholder="tu-correo@empresa.com" />
         </Field>
         <Field label="Desde el buzón" htmlFor="test-sender" hint={senders.length ? undefined : 'Crea primero un buzón.'}>
           <Select id="test-sender" value={senderId ?? ''} onChange={(e) => setSenderId(Number(e.target.value) || null)}>

@@ -134,7 +134,7 @@ export function SendersPanel({ senders, onChanged }: { senders: MailSender[]; on
       {senders.length === 0 ? (
         <EmptyState icon={<Inbox className="size-7" />} title="Todavía no hay buzones">
           Para probar en tu computador usa <strong>Mailpit</strong>: no envía nada de verdad y te muestra cada correo. Para enviar de
-          verdad, usa una cuenta de un dominio aparte (p. ej. <code>hola@envios.parze.co</code>) con SPF, DKIM y DMARC.
+          verdad, usa una cuenta de tu dominio comercial (p. ej. <code>comercial@tu-dominio.com</code>) con SPF, DKIM y DMARC.
         </EmptyState>
       ) : (
         <ul className="divide-y divide-ink-700/70">
@@ -306,11 +306,11 @@ function SenderForm({
         <Field label="Nombre interno" htmlFor="sender-name" required>
           <Input id="sender-name" value={form.name} onChange={(e) => set('name', e.target.value)} required maxLength={80} />
         </Field>
-        <Field label="Nombre visible" htmlFor="sender-from-name" hint="Lo que ve el contacto, p. ej. «Gabriel de Parze»">
+        <Field label="Nombre visible" htmlFor="sender-from-name" hint="Lo que ve el contacto, p. ej. «Gabriel de CNS»">
           <Input id="sender-from-name" value={form.from_name} onChange={(e) => set('from_name', e.target.value)} maxLength={120} />
         </Field>
         <Field label="Correo remitente" htmlFor="sender-from" required>
-          <Input id="sender-from" type="email" value={form.from_email} onChange={(e) => set('from_email', e.target.value)} required placeholder="hola@envios.parze.co" />
+          <Input id="sender-from" type="email" value={form.from_email} onChange={(e) => set('from_email', e.target.value)} required placeholder="comercial@tu-dominio.com" />
         </Field>
         <Field
           label="Responder a"
@@ -435,7 +435,7 @@ function SenderTest({ sender, onClose }: { sender: MailSender | null; onClose: (
     >
       <form id="sender-test-form" onSubmit={send}>
         <Field label="Enviar a" htmlFor="sender-test-to" required>
-          <Input id="sender-test-to" type="email" required value={to} onChange={(e) => setTo(e.target.value)} placeholder="tu-correo@parze.co" />
+          <Input id="sender-test-to" type="email" required value={to} onChange={(e) => setTo(e.target.value)} placeholder="tu-correo@empresa.com" />
         </Field>
       </form>
     </Modal>
