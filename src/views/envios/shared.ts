@@ -1,4 +1,4 @@
-import type { EnrollmentStatus, MailEventKind, MailOutcome, MailRouteInput, MailStep, MailSenderInput } from '../../types/mail'
+import type { EnrollmentStatus, MailEventKind, MailLanguage, MailOutcome, MailRouteInput, MailStep, MailSenderInput } from '../../types/mail'
 
 export const OUTCOME_LABEL: Record<MailOutcome, string> = {
   interested: 'Interesado',
@@ -161,7 +161,37 @@ export function blankStep(taken: string[], index: number): MailStep {
  * Quien pulsa «No me interesa», contesta por correo, se da de baja o rebota no recibe el reenvío.
  * El botón «Agendar una cita» puede llevar al calendario propio (campo «Enlace» del botón).
  */
-export function starterRoute(sector: string | null, sectorLabel: string, brand = 'CNS'): MailRouteInput {
+/** Zona y horario con que arranca una ruta nueva según su idioma (inglés = Estados Unidos). */
+export const LANGUAGE_DEFAULTS: Record<MailLanguage, { timezone: string; start_hour: number; end_hour: number }> = {
+  es: { timezone: 'America/Bogota', start_hour: 8, end_hour: 18 },
+  en: { timezone: 'America/New_York', start_hour: 10, end_hour: 17 },
+}
+
+export const LANGUAGE_LABEL: Record<MailLanguage, string> = { es: 'Español', en: 'Inglés' }
+
+/** Pasos de la ruta inicial: presentación y un reenvío si no responde. */
+export function starterSteps(brand = 'CNS', language: MailLanguage = 'es'): MailStep[] {
+  if (language === 'en') {
+    const subject = '{{sitio}}: start selling online with your own store'
+    const body =
+      `Hi {{sitio}} team,\n\nI'm reaching out from ${brand}. We help businesses like yours start selling online within a few days, with their own online store, payments and shipping included.\n\nWould you be open to a short call so we can show you how it would work for you?`
+    const buttons = (): MailStep['buttons'] => [
+      { key: 'cita', label: 'Book a meeting', outcome: 'interested', next: null, thanks: "Thank you! We'll get back to you within one business day to set up a time.", url: null },
+      { key: 'no', label: 'Not interested', outcome: 'not_interested', next: null, thanks: "Understood, thanks for letting us know. We won't email you about this again." },
+    ]
+    return [
+      { key: 'p1', name: 'Presentación', subject, body, buttons: buttons(), wait_days: 5, no_action_next: 'p2' },
+      {
+        key: 'p2',
+        name: 'Reenvío',
+        subject,
+        body: `I'm following up in case my previous message got lost.\n\n${body}`,
+        buttons: buttons(),
+        wait_days: 7,
+        no_action_next: null,
+      },
+    ]
+  }
   const subject = '{{sitio}}: vende en línea con tu propia tienda'
   const body =
     `Hola, equipo de {{sitio}}:\n\nSoy del equipo de ${brand}. Ayudamos a negocios como el suyo a vender en línea en pocos días, con una tienda propia, pagos y envíos incluidos.\n\n¿Les gustaría agendar una llamada corta para mostrarles cómo funcionaría para ustedes?`
@@ -169,7 +199,7 @@ export function starterRoute(sector: string | null, sectorLabel: string, brand =
     { key: 'cita', label: 'Agendar una cita', outcome: 'interested', next: null, thanks: '¡Gracias! Te escribimos en menos de un día hábil para agendar.', url: null },
     { key: 'no', label: 'No me interesa', outcome: 'not_interested', next: null, thanks: 'Entendido, gracias por responder. No te escribiremos más sobre esto.' },
   ]
-  const steps: MailStep[] = [
+  return [
     { key: 'p1', name: 'Presentación', subject, body, buttons: buttons(), wait_days: 5, no_action_next: 'p2' },
     {
       key: 'p2',
@@ -181,6 +211,9 @@ export function starterRoute(sector: string | null, sectorLabel: string, brand =
       no_action_next: null,
     },
   ]
+}
+
+export function starterRoute(sector: string | null, sectorLabel: string, brand = 'CNS', language: MailLanguage = 'es'): MailRouteInput {
   return {
     name: sector ? `${sectorLabel}` : 'Nueva ruta',
     enabled: false,
@@ -189,13 +222,12 @@ export function starterRoute(sector: string | null, sectorLabel: string, brand =
     countries: [],
     levels: ['A', 'B'],
     sender_ids: [],
-    timezone: 'America/Bogota',
-    start_hour: 8,
-    end_hour: 18,
+    ...LANGUAGE_DEFAULTS[language],
     weekdays_only: true,
     physical_address: '',
     chat_links: true,
-    steps,
+    language,
+    steps: starterSteps(brand, language),
   }
 }
 

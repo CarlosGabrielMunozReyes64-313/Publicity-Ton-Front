@@ -347,6 +347,9 @@ function RoutesPanel({
                   <div className="min-w-[16rem] flex-1">
                     <p className="text-[14.5px] font-medium text-mist-100">
                       {route.name} <span className="text-[12px] font-normal text-mist-500">prioridad {route.priority}</span>
+                      {route.language === 'en' && (
+                        <span className="ml-2 rounded bg-info-400/15 px-1.5 py-0.5 align-middle text-[11px] font-semibold text-info-400">Inglés</span>
+                      )}
                     </p>
                     <p className="mt-0.5 text-[12.5px] text-mist-400">
                       {route.sector ? (route.sector === 'unknown' ? 'Sin sector' : sectorName(route.sector, names)) : 'Todos los sectores'} · {countriesText} ·{' '}
@@ -354,6 +357,7 @@ function RoutesPanel({
                     </p>
                     <p className="text-[12.5px] text-mist-500">
                       {senderNames} · {String(route.start_hour).padStart(2, '0')}:00–{String(route.end_hour).padStart(2, '0')}:00
+                      {route.timezone !== 'America/Bogota' ? ` (${route.timezone.split('/').pop()?.replace('_', ' ')})` : ''}
                       {route.weekdays_only ? ' de lunes a viernes' : ' todos los días'}
                     </p>
                   </div>

@@ -54,6 +54,8 @@ function SetupPanel({ status, onChanged }: { status: ChatStatus; onChanged: () =
   const toast = useToast()
   const [connecting, setConnecting] = useState(false)
   const [welcome, setWelcome] = useState(status.settings.welcome_text)
+  const [welcomeEn, setWelcomeEn] = useState(status.settings.welcome_text_en ?? '')
+  const [welcomeLang, setWelcomeLang] = useState<'es' | 'en'>('es')
   const [autoReply, setAutoReply] = useState(status.settings.auto_reply)
   const [saving, setSaving] = useState(false)
   const wa = status.whatsapp
@@ -61,8 +63,9 @@ function SetupPanel({ status, onChanged }: { status: ChatStatus; onChanged: () =
 
   useEffect(() => {
     setWelcome(status.settings.welcome_text)
+    setWelcomeEn(status.settings.welcome_text_en ?? '')
     setAutoReply(status.settings.auto_reply)
-  }, [status.settings.welcome_text, status.settings.auto_reply])
+  }, [status.settings.welcome_text, status.settings.welcome_text_en, status.settings.auto_reply])
 
   const connect = async () => {
     setConnecting(true)
@@ -82,7 +85,7 @@ function SetupPanel({ status, onChanged }: { status: ChatStatus; onChanged: () =
     event.preventDefault()
     setSaving(true)
     try {
-      await api.chat.saveSettings({ auto_reply: autoReply, welcome_text: welcome })
+      await api.chat.saveSettings({ auto_reply: autoReply, welcome_text: welcome, welcome_text_en: welcomeEn })
       toast.success('Bienvenida guardada')
       onChanged()
     } catch (err) {
@@ -139,9 +142,32 @@ function SetupPanel({ status, onChanged }: { status: ChatStatus; onChanged: () =
 
         <form onSubmit={save} className="flex flex-col gap-3">
           <Toggle checked={autoReply} onChange={setAutoReply} label="Bienvenida automática" size="sm" description="Se envía al primer mensaje de cada persona." />
-          <Textarea rows={6} value={welcome} onChange={(e) => setWelcome(e.target.value)} maxLength={2000} disabled={!autoReply} aria-label="Texto de bienvenida" />
+          <div role="tablist" aria-label="Idioma de la bienvenida" className="flex gap-1.5">
+            {(['es', 'en'] as const).map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                role="tab"
+                aria-selected={welcomeLang === lang}
+                onClick={() => setWelcomeLang(lang)}
+                className={cn(
+                  'h-7 rounded-md px-2.5 text-[12.5px] ring-1 ring-inset transition-colors',
+                  welcomeLang === lang ? 'bg-signal-400/15 text-signal-300 ring-signal-400/50' : 'text-mist-300 ring-ink-600 hover:bg-ink-800',
+                )}
+              >
+                {lang === 'es' ? 'Español' : 'Inglés'}
+              </button>
+            ))}
+          </div>
+          {welcomeLang === 'es' ? (
+            <Textarea rows={6} value={welcome} onChange={(e) => setWelcome(e.target.value)} maxLength={2000} disabled={!autoReply} aria-label="Texto de bienvenida en español" />
+          ) : (
+            <Textarea rows={6} value={welcomeEn} onChange={(e) => setWelcomeEn(e.target.value)} maxLength={2000} disabled={!autoReply} aria-label="Texto de bienvenida en inglés" />
+          )}
           <p className="text-[12.5px] text-mist-400">
-            Termínala preguntando si quiere más mensajes: «SÍ» queda como aceptación y «BAJA» la detiene.
+            {welcomeLang === 'es'
+              ? 'Termínala preguntando si quiere más mensajes: «SÍ» queda como aceptación y «BAJA» la detiene.'
+              : 'Para quien viene de una ruta en inglés o escribe en inglés. «YES» queda como aceptación y «STOP» la detiene.'}
           </p>
           <div>
             <Button size="sm" variant="primary" type="submit" loading={saving}>

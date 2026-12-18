@@ -10,8 +10,18 @@ import { useApp } from '../../lib/AppContext'
 import { api, errorMessage } from '../../lib/api'
 import { countryName, flagOf, sectorName } from '../../lib/classification'
 import { fmtNumber } from '../../lib/format'
-import type { MailButton, MailPreview, MailRoute, MailRouteInput, MailSender, MailStep } from '../../types/mail'
-import { LEVEL_LABEL, OUTCOME_LABEL, TIMEZONES, blankStep, newKey, starterRoute, targetName } from './shared'
+import type { MailButton, MailLanguage, MailPreview, MailRoute, MailRouteInput, MailSender, MailStep } from '../../types/mail'
+import {
+  LANGUAGE_DEFAULTS,
+  LEVEL_LABEL,
+  OUTCOME_LABEL,
+  TIMEZONES,
+  blankStep,
+  newKey,
+  starterRoute,
+  starterSteps,
+  targetName,
+} from './shared'
 
 const TEST_TO_STORAGE = 'publicity-ton.mail-test-to'
 const LEVELS = ['A', 'B', 'C', 'D', 'SIN']
@@ -35,7 +45,12 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 
 function toInput(route: MailRoute): MailRouteInput {
   const { id: _id, created_at: _c, updated_at: _u, ...rest } = route
-  return { ...rest, steps: rest.steps.map((s) => ({ ...s, buttons: s.buttons.map((b) => ({ ...b })) })) }
+  return { ...rest, language: rest.language ?? 'es', steps: rest.steps.map((s) => ({ ...s, buttons: s.buttons.map((b) => ({ ...b })) })) }
+}
+
+/** Los pasos siguen siendo la plantilla inicial sin tocar (se pueden cambiar de idioma sin perder nada). */
+function isStarter(steps: MailStep[], brand: string, language: MailLanguage): boolean {
+  return JSON.stringify(steps) === JSON.stringify(starterSteps(brand, language))
 }
 
 interface RouteEditorProps {
@@ -93,6 +108,22 @@ export function RouteEditor({ open, route, brand = 'CNS', senders, variables, on
   const countLabel = (n: number | undefined) => (n ? ` · ${fmtNumber(n)}` : '')
 
   const set = <K extends keyof MailRouteInput>(key: K, value: MailRouteInput[K]) => setForm((f) => ({ ...f, [key]: value }))
+  const language: MailLanguage = form.language ?? 'es'
+  const changeLanguage = (next: MailLanguage) =>
+    setForm((f) => {
+      const current: MailLanguage = f.language ?? 'es'
+      if (next === current) return f
+      const old = LANGUAGE_DEFAULTS[current]
+      const sameSchedule = f.timezone === old.timezone && f.start_hour === old.start_hour && f.end_hour === old.end_hour
+      return {
+        ...f,
+        language: next,
+        // Si aún no se tocaron, la plantilla y el horario pasan al otro idioma
+        steps: isStarter(f.steps, brand, current) ? starterSteps(brand, next) : f.steps,
+        ...(sameSchedule ? LANGUAGE_DEFAULTS[next] : {}),
+      }
+    })
+  const stepsLookTranslated = isStarter(form.steps, brand, language) || !isStarter(form.steps, brand, language === 'en' ? 'es' : 'en')
   const toggleIn = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
 
   const updateStep = (index: number, step: MailStep) =>
@@ -138,7 +169,7 @@ export function RouteEditor({ open, route, brand = 'CNS', senders, variables, on
   const openPreview = async (step: MailStep) => {
     setPreview({ step, data: null, loading: true })
     try {
-      const data = await api.mail.preview(step, form.physical_address, route?.id, form.chat_links)
+      const data = await api.mail.preview(step, form.physical_address, route?.id, form.chat_links, language)
       setPreview({ step, data, loading: false })
     } catch (err) {
       setPreview(null)
@@ -180,6 +211,28 @@ export function RouteEditor({ open, route, brand = 'CNS', senders, variables, on
                 onChange={(e) => set('priority', Number(e.target.value) || 0)}
               />
             </Field>
+            <Field
+              label="Idioma de los correos"
+              htmlFor="route-language"
+              className="sm:col-span-2"
+              hint={
+                language === 'en'
+                  ? 'El pie, el enlace de baja, las páginas de los botones y el chat salen en inglés. Escribe los pasos en inglés.'
+                  : 'El pie, el enlace de baja, las páginas de los botones y el chat salen en español.'
+              }
+            >
+              <Select id="route-language" value={language} onChange={(e) => changeLanguage(e.target.value as MailLanguage)}>
+                <option value="es">Español</option>
+                <option value="en">Inglés (Estados Unidos)</option>
+              </Select>
+            </Field>
+            {!stepsLookTranslated && (
+              <p role="status" className="rounded-lg bg-signal-400/10 px-3 py-2 text-[13px] text-signal-300 ring-1 ring-signal-400/30 ring-inset sm:col-span-2">
+                {language === 'en'
+                  ? 'Los pasos siguen con la plantilla en español: tradúcelos antes de activar la ruta.'
+                  : 'Los pasos siguen con la plantilla en inglés: tradúcelos antes de activar la ruta.'}
+              </p>
+            )}
             <div className="sm:col-span-2">
               <Toggle
                 checked={form.enabled}
@@ -353,6 +406,7 @@ export function RouteEditor({ open, route, brand = 'CNS', senders, variables, on
         route={route}
         senders={senders}
         physicalAddress={form.physical_address}
+        language={language}
         onClose={() => setTesting(null)}
       />
     </>
@@ -556,12 +610,14 @@ function TestSendDialog({
   route,
   senders,
   physicalAddress,
+  language,
   onClose,
 }: {
   step: MailStep | null
   route: MailRoute | null
   senders: MailSender[]
   physicalAddress: string
+  language: MailLanguage
   onClose: () => void
 }) {
   const toast = useToast()
@@ -589,7 +645,7 @@ function TestSendDialog({
       /* sin almacenamiento */
     }
     try {
-      const result = await api.mail.testRoute(route.id, { to, step, sender_id: senderId, physical_address: physicalAddress })
+      const result = await api.mail.testRoute(route.id, { to, step, sender_id: senderId, physical_address: physicalAddress, language })
       toast.success('Prueba enviada', `«${result.subject}» a ${result.to}`)
       onClose()
     } catch (err) {

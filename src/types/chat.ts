@@ -11,7 +11,7 @@ export interface ChatChannelStatus {
 }
 
 export interface ChatStatus {
-  whatsapp: ChatChannelStatus & { number: string | null; signature: boolean; verify_token: boolean }
+  whatsapp: ChatChannelStatus & { number: string | null; signature: boolean; verify_token: boolean; sample_link_en?: string | null }
   telegram: ChatChannelStatus & { username: string | null }
   settings: ChatSettings
   unread: number
@@ -22,6 +22,8 @@ export interface ChatStatus {
 export interface ChatSettings {
   auto_reply: boolean
   welcome_text: string
+  /** Bienvenida para quien viene de una ruta en inglés */
+  welcome_text_en?: string
 }
 
 export interface ChatContact {
@@ -34,6 +36,7 @@ export interface ChatContact {
   email: string | null
   enrollment_id: number | null
   linked_by: 'code' | 'phone' | null
+  language?: 'es' | 'en' | null
   opted_in_at: string | null
   opted_out_at: string | null
   last_inbound_at: string | null

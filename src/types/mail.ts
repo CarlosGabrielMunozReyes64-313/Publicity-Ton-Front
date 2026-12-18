@@ -142,8 +142,12 @@ export interface MailRouteInput {
   physical_address: string
   /** Enlaces de WhatsApp y Telegram con el código del contacto (si el backend los tiene configurados). */
   chat_links: boolean
+  /** Idioma de lo que añade el sistema: pie, enlace de baja, páginas de los botones y chat. */
+  language: MailLanguage
   steps: MailStep[]
 }
+
+export type MailLanguage = 'es' | 'en'
 
 export interface MailRoute extends MailRouteInput {
   id: number

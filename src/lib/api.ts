@@ -42,6 +42,7 @@ import type {
   MailEvent,
   MailInboxCheck,
   MailInboxPoll,
+  MailLanguage,
   MailOutcome,
   MailPage,
   MailPreview,
@@ -504,11 +505,14 @@ export const api = {
     createRoute: (body: MailRouteInput) => request<MailRoute>('/api/mail/routes', { method: 'POST', body }),
     updateRoute: (id: number, body: MailRouteInput) => request<MailRoute>(`/api/mail/routes/${id}`, { method: 'PUT', body }),
     removeRoute: (id: number) => request<void>(`/api/mail/routes/${id}`, { method: 'DELETE' }),
-    preview: (step: MailStep, physicalAddress: string, routeId?: number, chatLinks?: boolean) =>
+    preview: (step: MailStep, physicalAddress: string, routeId?: number, chatLinks?: boolean, language?: MailLanguage) =>
       routeId
-        ? request<MailPreview>(`/api/mail/routes/${routeId}/preview`, { method: 'POST', body: { step, physical_address: physicalAddress, chat_links: chatLinks } })
-        : request<MailPreview>('/api/mail/preview', { method: 'POST', body: { step, physical_address: physicalAddress, chat_links: chatLinks } }),
-    testRoute: (routeId: number, body: { to: string; step: MailStep; sender_id: number | null; physical_address: string }) =>
+        ? request<MailPreview>(`/api/mail/routes/${routeId}/preview`, {
+            method: 'POST',
+            body: { step, physical_address: physicalAddress, chat_links: chatLinks, language },
+          })
+        : request<MailPreview>('/api/mail/preview', { method: 'POST', body: { step, physical_address: physicalAddress, chat_links: chatLinks, language } }),
+    testRoute: (routeId: number, body: { to: string; step: MailStep; sender_id: number | null; physical_address: string; language?: MailLanguage }) =>
       request<{ ok: boolean; to: string; subject: string }>(`/api/mail/routes/${routeId}/test`, { method: 'POST', body }),
     routeStats: (id: number) => request<MailRouteStats>(`/api/mail/routes/${id}/stats`),
     events: (query: { route_id?: number; kind?: string; q?: string; limit?: number; offset?: number } = {}) =>
